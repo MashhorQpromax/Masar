@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, notInArray } from "drizzle-orm";
+import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { ZodError } from "zod";
 import { creditFlags, dealStudy, feeChanges, feeRefusal, paidAtOf, policyFee, stagesFor, type CreditFlags, type DealInput, type DealStudy, type Stage } from "@/domain/deal";
 import type { Db, Tx } from "../db/client";
@@ -21,7 +21,7 @@ async function clientById(tx: Tx, clientId: number): Promise<ClientRow> {
   return client;
 }
 
-async function openDealOf(tx: Tx, clientId: number): Promise<DealRow | undefined> {
+export async function openDealOf(tx: Tx, clientId: number): Promise<DealRow | undefined> {
   const [deal] = await tx
     .select()
     .from(deals)
@@ -263,7 +263,11 @@ export async function rejectDeal(
         .insert(dealStageEvents)
         .values({ dealId: deal.id, stage: "lost", note: args.reason, userId: args.actor.userId, createdAt: now });
     }
-    await tx.update(clients).set({ status: "rejected", nextStep: null, nextStepDue: null, updatedAt: now }).where(eq(clients.id, client.id));
+    // A request that was being followed ends with its file. One that never was stays out of the follow-up list.
+    await tx
+      .update(clients)
+      .set({ status: "rejected", followState: sql`case when ${clients.followState} is null then null else 'lost' end`, nextStep: null, nextStepDue: null, updatedAt: now })
+      .where(eq(clients.id, client.id));
     await tx.update(shareLinks).set({ revoked: true }).where(and(eq(shareLinks.clientId, client.id), eq(shareLinks.revoked, false)));
     await tx.insert(notes).values({ clientId: client.id, kind: "status", body: args.reason, userId: args.actor.userId, createdAt: now });
     await audit(tx, args.actor, "client.reject", "client", client.id, { from: client.status, reason: args.reason, dealId: deal?.id ?? null });
@@ -286,7 +290,11 @@ export async function reopenDeal(
         .insert(dealStageEvents)
         .values({ dealId: last.id, stage: "study", note: args.note, userId: args.actor.userId, createdAt: now });
     }
-    await tx.update(clients).set({ status: "study", updatedAt: now }).where(eq(clients.id, client.id));
+    // A request that was being followed and fell with the rejection is followed again.
+    await tx
+      .update(clients)
+      .set({ status: "study", followState: sql`case when ${clients.followState} = 'lost' then 'new' else ${clients.followState} end`, updatedAt: now })
+      .where(eq(clients.id, client.id));
     await tx.insert(notes).values({ clientId: client.id, kind: "status", body: args.note, userId: args.actor.userId, createdAt: now });
     await audit(tx, args.actor, "client.reopen", "client", client.id, { from: client.status });
   });

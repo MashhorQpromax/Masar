@@ -50,7 +50,7 @@ const RESULTS = { one: "نتيجة واحدة", two: "نتيجتان", few: "ن�
 export const foundText = (n: number, q: string): string => (n === 0 ? `لا أحد باسم «${q}» أو برقمه.` : `${counted(n, RESULTS)} عن «${q}».`);
 
 /** A line on a file that the system wrote: why it was rejected or put back under study. */
-export const NOTE_KIND: Record<string, string> = { note: "ملاحظة", status: "قرار الملف" };
+export const NOTE_KIND: Record<string, string> = { note: "ملاحظة", follow: "متابعة", status: "قرار الملف" };
 
 const CONTACT_ERROR: Record<string, (params: Record<string, string>) => string> = {
   BAD_PHONE: () => "رقم الجوال غير صحيح. اكتبه بعشرة أرقام تبدأ بـ 05.",

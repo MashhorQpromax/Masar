@@ -47,6 +47,10 @@ export const clients = masar.table(
     eligibility: text().notNull().default("pending"),
     nextStep: text(),
     nextStepDue: date(),
+    /** Where the request stands in the follow-up app (`FOLLOW_STATES`). Null: the file was never followed there. */
+    followState: text(),
+    /** What is asked for, in the follow-up app's own list (`FOLLOW_KINDS`). */
+    followKind: text(),
     ownerId: integer().references(() => users.id, { onDelete: "set null" }),
     source: text(),
     /** When the client consented to processing their personal data (PDPL). */
