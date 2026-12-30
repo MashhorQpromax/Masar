@@ -261,7 +261,7 @@ describe("the demonstration's requests", () => {
       await seedDemoFollow(demo.db, now);
       const rows = await listFollow(demo.db);
       expect(rows.map((found) => [found.name, groupOf(found.due, today)])).toEqual([
-        ["خالد", "late"],
+        ["بندر", "late"],
         ["منيرة", "today"],
         ["مؤسسة الواحة للتجارة", "ahead"],
         ["تركي", "ahead"],

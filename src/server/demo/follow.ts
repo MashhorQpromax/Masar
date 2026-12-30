@@ -33,11 +33,11 @@ export async function seedDemoFollow(db: Db, now: Date): Promise<void> {
   const abuFahad = (await openBroker(db, { token: fahad.token, now: ago(0, 5), count: true }))!;
   const alMadar = (await openBroker(db, { token: madar.token, now: ago(0, 3), count: true }))!;
 
-  const khalid = await open({ name: "خالد", phone: "0500000031", city: "مكة", kind: "mortgage", amount: 800_000, said: "أرسل صك الأرض ويطلب تمويلاً عليها لسنة ونصف." }, 3, fahad.id);
-  await tell(khalid, "نحتاج صورة الصك بعد تحديثه لنبدأ.", ago(2, 20));
-  await brokerFile(db, { broker: abuFahad, clientId: khalid, file: { name: "صك الأرض.pdf", bytes: madeUpPdf("broker 1") }, now: ago(2, 2) });
-  await brokerSay(db, { broker: abuFahad, clientId: khalid, text: "أرفقت الصك المحدث. العميل جاهز للتواصل.", now: ago(2, 2) });
-  await step(khalid, { event: "no_answer", eventSaid: "تواصلنا معه ولم يرد.", toBroker: "وصل الصك. اتصلنا بالعميل ولم يرد، ونعاود الاتصال.", nextStep: "إعادة الاتصال", due: today }, ago(1, 3));
+  const bandar = await open({ name: "بندر", phone: "0500000031", city: "مكة", kind: "mortgage", amount: 800_000, said: "أرسل صك الأرض ويطلب تمويلاً عليها لسنة ونصف." }, 3, fahad.id);
+  await tell(bandar, "نحتاج صورة الصك بعد تحديثه لنبدأ.", ago(2, 20));
+  await brokerFile(db, { broker: abuFahad, clientId: bandar, file: { name: "صك الأرض.pdf", bytes: madeUpPdf("broker 1") }, now: ago(2, 2) });
+  await brokerSay(db, { broker: abuFahad, clientId: bandar, text: "أرفقت الصك المحدث. العميل جاهز للتواصل.", now: ago(2, 2) });
+  await step(bandar, { event: "no_answer", eventSaid: "تواصلنا معه ولم يرد.", toBroker: "وصل الصك. اتصلنا بالعميل ولم يرد، ونعاود الاتصال.", nextStep: "إعادة الاتصال", due: today }, ago(1, 3));
 
   const munira = await open({ name: "منيرة", phone: "0500000032", city: "جدة", kind: "settle", amount: 420_000, said: "عليها تعثر لشركة تمويل وتريد سداده ثم تمويلاً جديداً." }, 6);
   await step(munira, { event: "asked_docs", eventSaid: "طلبنا منها المستندات.", said: "تقرير سمة وتعريف الراتب.", nextStep: "متابعة وصول المستندات", due: today }, ago(2));
@@ -69,7 +69,7 @@ export async function seedDemoFollow(db: Db, now: Date): Promise<void> {
     const ownerId = people.get(name);
     if (ownerId != null) await assignRequest(db, { clientId, ownerId, actor: SYSTEM });
   };
-  await give(khalid, "خالد");
+  await give(bandar, "خالد");
   await give(waha, "خالد");
   await give(yasir, "خالد");
   await give(munira, "منى");
@@ -77,5 +77,5 @@ export async function seedDemoFollow(db: Db, now: Date): Promise<void> {
   await give(sara, "منى");
 
   // One of the open ones was due before today, as a list that was left for a day looks.
-  await db.update(clients).set({ nextStepDue: addDays(today, -2) }).where(eq(clients.id, khalid));
+  await db.update(clients).set({ nextStepDue: addDays(today, -2) }).where(eq(clients.id, bandar));
 }
