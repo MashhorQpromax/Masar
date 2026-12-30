@@ -49,6 +49,9 @@ export default async function HomePage() {
           <div>
             <h1 className="title">الطريق خالٍ</h1>
             <p className="lede">لا صفقات مفتوحة الآن.</p>
+            <Link className="lede-link" href="/app">
+              متابعة المعاملات
+            </Link>
           </div>
         </div>
         <Road labels={STATION} tokens={[]} description="طريق الصفقة من الدراسة إلى الصرف، ولا صفقات عليه الآن" />
@@ -66,6 +69,9 @@ export default async function HomePage() {
               أقربها إلى الصرف <b>{nearest.clientName}</b>، {inDays(nearest.daysToDisbursement)}.
             </p>
           )}
+          <Link className="lede-link" href="/app">
+            متابعة المعاملات
+          </Link>
         </div>
         <dl className="pills">
           <div className="pill">

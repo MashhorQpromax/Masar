@@ -187,6 +187,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                   </>
                 )
               )}
+              <Link href={`/app/${client.id}`}>المتابعة</Link>
               {mayDecide && (state.kind === "none" || state.kind === "done") && (
                 <Link className={deal ? undefined : "btn btn--white"} href={`/deals/new?client=${client.id}`}>
                   {!deal && <PlusIcon />}
