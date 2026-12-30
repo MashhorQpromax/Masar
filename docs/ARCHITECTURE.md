@@ -32,8 +32,8 @@ src/
     messages/  What may be said to a client and what a client may be told.
     audit/     The kinds of event the audit log holds, the part of the office each belongs to,
                and which of them deserve a second look.
-    report/    The office's month: deals opened, closed and lost, the closed deals' fees as counted,
-               and what the lenders answered.
+    report/    The office's month: deals opened, closed and lost, the closed deals' fees as counted
+               and as collected, and what the lenders answered.
   copy/        Arabic wording for every code the domain returns, the choices a form offers,
                and number, date and count formatting.
   server/      Everything that touches the outside world (database, auth, WhatsApp). Server only.
@@ -132,6 +132,23 @@ Nothing stored is counted differently. `dealStudy(input, borrower, credit, "mort
 
 Not reviewed by Mashhor: that the deal's own count stays the personal finance first (the cautious side for an office that pays before the bank does), and that the way is shown as a good one when it closes.
 
+### The wait after a paid default
+
+A lender does not take a client the day their default is paid. Mashhor stated the market's practice on 2026-11-27 as six months to a year, and chose how it enters a deal: every deal that pays a default or a court order shows it, the road and the yearly return are counted with it, and no deal is refused for it.
+
+Nothing stored is counted differently, and the verdict never reads it. `dealStudy` and its golden cases are as they were; the wait is counted beside the study in `src/domain/deal/wait.ts`:
+
+- `waitMonths` gives the months: the market's 6 to 12 (`MARKET_WAIT_MONTHS`) until the term of the deal's own lender (`settledDefaultWaitMonths`, with a source that holds today) says otherwise. A figure nobody confirmed never shortens the wait; a longer one lengthens it. With two lenders the longest counts. `holdsOf` finds the lenders from the deal's `targetBank` and `personalLender`.
+- `dealWait` adds what the wait does: the road in days (`roadDays`: the wait runs from the payment, beside the clearances and the record's update, and the stage after them starts when both are done), the yearly return on that road (the study's own count, `roi × 365 ÷ days`, lowest on the longest wait), and `exposed`, what the office pays for defaults and court orders.
+- `dealTimeline` and `portfolio` take a `Hold` (`holdOf`: the shortest wait, from `paidAtOf`, the day the deal first went past the settlement). The stage after the record's update (`holdingStage`: the mortgage payoff, or the submission to the lender where there is no property) stands still until the wait ends, so the home map does not call it late and does not count its capital back within the month.
+- A deal the office took on past that stage went on without waiting (`waitAhead`, `waitOnRoad`): its dates and its road are counted as it goes, and its page keeps the note until the longest wait has ended.
+
+On a deal's routes a lender's wait is a condition and no longer a refusal (`recordChecks(product, record, "delays")`): such a route can be put on the deal, and the wait then stands as that lender's confirmed months. The credit analysis still asks who takes the client today, where a lender that waits refuses.
+
+The deal page says the wait among its notes (`waitText`), shows the road and the yearly return with it, and says when the wait ends once the defaults were paid. The client's study message says the road in months (`ClientFacts.months`, rounded up), and nothing of the return or of the office's money. The internal summary says the road in days.
+
+Not reviewed by Mashhor one by one: that the wait is counted from the payment and runs beside the clearances; that the mortgage payoff is the stage that waits (the larger part of the capital stays in until then, while the yearly return is still counted as if all of it were out for the whole road, which understates it); that the timeline counts the shortest wait and the page shows both ends; that an unconfirmed figure never shortens the wait; that a deal past the waiting stage is counted without it. Not covered: a client whose record shows a default paid before the deal, with nothing in the deal that pays one (the routes and the opportunities say each lender's wait, the deal's road does not count it), and the credit analysis's own figures (`CREDIT_RULES` reads 12 months at a bank after a bank default, 24 after a finance company's, and 6 at a finance company).
+
 Item labels use the pattern `title — party`. The long dash is a separator the code splits on (`src/domain/deal/labels.ts`).
 
 ## Credit record
@@ -224,7 +241,7 @@ The calculator is `/lenders/calculator`. Anyone who works in the office may open
 
 - A route is one lender's product for each part the deal's structure has: a mortgage, a personal finance, or both. With both, each mortgage product is paired with the personal product that serves it best, and never with a second lender that also wants the salary.
 - Acceptance comes from the eligibility engine's conditions on the person (salary, sector, nationality, age, service, salary transfer). Amounts and the verdict come from the deal engine run on the lender's own terms, so a route's numbers are the deal's numbers.
-- The credit record is read as it will stand after the settlement: `recordAfterSettlement` (an open default, a default paid and how long ago, recent late payments, or no report). Each product says how long it waits after a paid default in `settledDefaultWaitMonths`: 0 takes the client at once, a number of months refuses until they pass, and null means nobody has confirmed it, which is a condition and not a refusal.
+- The credit record is read as it will stand after the settlement: `recordAfterSettlement` (an open default, a default paid and how long ago, recent late payments, or no report). Each product says how long it waits after a paid default in `settledDefaultWaitMonths`: 0 takes the client at once, a number of months is time the deal waits (a condition on a deal's route since 2026-11-27, see "The wait after a paid default"; still a refusal where the question is who takes the client today), and null means nobody has confirmed it, which is a condition and not a refusal.
 - Routes rank by: a lender that would take the client, a deal that closes, what the client keeps, one lender over two, fewer conditions, the lower installment.
 - A lender's ceiling is part of the deal engine (`mortgageCeiling`, `personalCeiling` on the input): it holds an estimate and never an offer the lender actually gave. The ledger shows it as its own line.
 - `applyRoute` writes a route's terms on a deal in progress. It works the routes out again on the server, refuses a route the lender would turn down, and never replaces a recorded offer.
@@ -277,6 +294,16 @@ Input is checked at the edge (`src/server/lenders/input.ts`): a name is trimmed 
 The old system did all of this in one action (`saveProduct`), which also created a lender typed beside a new product. Three things differ on purpose. A lender is added on its own and a twin is refused, where the old form made a second lender of the same name. Nothing is worked out again for open clients after a change, because the rebuild matches on read and stores no answer. And the free note a product had is not asked for: what the office learns about a lender is a note on the knowledge page.
 
 Not built, and the old system did not have them either: renaming a lender, moving a product to another kind or lender, and merging two lenders entered twice under different names.
+
+## VAT finance
+
+A business borrows on the VAT returns it filed. `src/domain/vat` holds it apart from the products a person is matched to, because those are measured against a salary and SAMA's rules for individuals. `studyVat` holds the declared sales, the amount and the age of the business against each lender's terms in `masar.vat_products`.
+
+- A term a lender does not publish is null, and null becomes a question to ask that lender. Nothing is assumed, so no result is ever an approval: a lender either does not fit or is to be asked.
+- The installment shown is the least it can be: the announced margin is a starting one, taken on a reducing balance.
+- The first two lenders come from their own sites, read on 2026-12-30 (`BASE_VAT_PRODUCTS`, and migration 0016 for a database that already has lenders). Whoever holds `lender.manage` corrects or adds one on `/lenders/vat`, which stamps the day (`lender.vat_save` in the log).
+
+Not built: a saved VAT study on a client's file, and a VAT request on the road to a lender.
 
 ## The strict reading
 
@@ -387,16 +414,26 @@ The copy also keeps the terms the fee is owed on (`FeePlan.terms`), read from th
 - A deal that does not close (a deficit, or a valuation still missing) is not approved (`NOT_CLOSING`): a deal with a deficit is a rejected file. A deal already approved as it stands is not approved twice (`STANDS`). A finished deal is not approved at all.
 - When it falls, the deal's page says what moved (`planMoves`: the fee, what the client keeps, the financing, the capital, each from and to, or the fee's own parts), and the manager approves again. The new copy sits beside the old in the log, newest first; nothing is deleted.
 - Logged as `deal.fee_approve` with the fee, what it comes to, what the client keeps, and the terms it was approved on.
-- The tile sits on `/deals/[id]` above the step-by-step account. Under the fee it says the terms: the approved copy's while the plan stands, the policy's otherwise. In the demonstration one invented deal's plan stands and another's fell (`seedDemoPlans`).
+- The tile sits on `/deals/[id]` above the step-by-step account. Under the fee it says the terms: the approved copy's while the plan stands, the policy's otherwise. In the demonstration two invented deals' plans stand and another's fell (`seedDemoPlans`).
+
+### The fee collected
+
+One field, `deals.fee_collected` (migration `0015_fee_collected`): what the office actually collected as its fee, beside `deals.fee`, the fee as counted. The owner left this to the office's recommendation on 2026-11-27, after an outside review asked that the month's report tell the two apart.
+
+- **The rule** (`collectedRefusal` in `src/domain/deal/collected.ts`). It is taken on a closed deal only, as an amount from nothing to `COLLECTED_MAX`, kept to the halala. Zero is an amount: the office collected nothing. An empty field takes a recorded amount back.
+- **Recording it** (`recordCollectedFee` in `src/server/deals/collected.ts`, action `recordCollected`). Whoever may set a deal's fee (`fee.set`) records it. It writes the one column and a line in the log, `deal.fee_collected`, with the fee as counted, the amount before and the amount after. It moves no figure of the deal, leaves the plan's approval standing, and does not touch the deal's `updatedAt`, which for a deal that came from the old system without a closing event is the day it closed.
+- **Where it shows.** The closed deal's status tile on `/deals/[id]` says what was collected beside what was counted (`collectedText`), with the field under it: shown at once while nothing is recorded, one fold away afterwards. The month's report reads it. It is the office's own figure: no client view type has it, and the client's page never shows it.
+
+Choices the owner has not reviewed: it is recorded after closing and not at the recovery stage; the form takes whole riyals; `fee.set` and not a permission of its own; one amount and no dates or instalments, so a fee collected in parts is the total so far, corrected as more comes in.
 
 ### The client's final offer
 
-The owner's rule is that a fee enters the client's final offer only once approved, and his decision is that the client then sees it in detail. `clientOffer` (`src/domain/messages/offer.ts`) makes the offer from the approved copy and the deal as it stands, and `offerOf` (`src/server/messages/service.ts`) gives it only while the approval stands (`standingApproval`).
+The owner's rule is that a fee enters the client's final offer only once approved, and his decision is that the client then sees it in detail. `clientOffer` (`src/domain/messages/offer.ts`) makes the offer from the approved copy and the deal as it stands, and `offerStanding` (`src/server/messages/service.ts`) gives it only while the approval stands (`standingApproval`) and no lender's written approval names another amount than the deal is counted on. `offerOf` is the offer alone.
 
 - **What it holds** (`ClientOffer`): each part of the new financing, what is paid out of it for the client (the obligations as one figure, each cost by name), the fee item by item (the percent, the amount it is counted on, what it comes to, and the flat amount), what the client keeps, and the monthly deduction from their salary after the new financing, which the roadmap shows to the client beside the net and the costs and which is always an estimate. Under the fee it says when the fee falls due and how it is collected (`fee.terms`), from the approved copy and never from today's policy; a fee of nothing, and a copy with no terms, say none. An item that comes to nothing is left out. It has no field for the capital, the return, the cover or the office's ledger.
 - **It reads as a sum.** The financing, less the obligations, the costs and the fee, is what the client keeps, to the riyal (`offerTotal`), on every golden deal that closes.
-- **When there is none.** A deal that does not close, a cancelled deal, a deal with no approval, and a deal whose approval fell have no offer. The copy is also checked against the deal: its fee, its total and the client's net must be the deal's own now, and its parts must add up, or nothing is shown.
-- **Where it is seen.** A sixth message, "العرض النهائي", on `/deals/[id]/messages`, which the gate opens only with `approved` (`messageGate`); sending or recording it without a standing approval is refused (`GATE_CLOSED`). The client's own page shows the same offer in place of the rounded figures. The deal's page links to it from the plan tile once the plan stands.
+- **When there is none.** A deal that does not close, a cancelled deal, a deal with no approval, and a deal whose approval fell have no offer. Since 2026-11-27 neither has a deal counted on an amount that is none of the written approvals standing for one of its parts (`approvalsApart`): the offer is shut, the message is refused (`GATE_CLOSED`) and the client's page goes back to the rounded figures, until the deal is counted on the approved amount and its plan is approved again, the lender answers again, or the paper is sent back. `offerHold` says which of the two holds an offer back, the paper first (`APPROVAL_APART`, then `PLAN`), and the messages page says it in words. The plan's own approval is not touched, and a closed deal keeps the offer it had. The owner left this decision to the office's recommendation on 2026-11-27. The copy is also checked against the deal: its fee, its total and the client's net must be the deal's own now, and its parts must add up, or nothing is shown.
+- **Where it is seen.** A sixth message, "العرض النهائي", on `/deals/[id]/messages`, which the gate opens only with `approved` (`messageGate`); sending or recording it without a standing approval is refused (`GATE_CLOSED`). The client's own page shows the same offer in place of the rounded figures. The deal's page links to it from the plan tile once the plan stands and no written approval is apart.
 - **Certainty.** Every figure keeps its mark: a financing with no written offer, the obligations without their letters, and the costs are said as estimates, and so is a fee counted on them.
 
 Choices the owner has not reviewed: the offer is its own message beside the study summary; it shuts the moment a number moves, with no grace; amounts are to the riyal with estimates marked; the costs are named one by one; the lender is named only when the person chooses; the roadmap's "نسبة الاستقطاع" is read as the monthly deduction from the salary, shown without the regulatory cap; the study, papers and progress messages still carry no fee; the three due dates and two ways of collecting are the ones offered, the defaults follow the office's model, the terms are one setting for the office and not per deal, and they only word the offer and the deal's page: nothing is collected, scheduled or reminded by the system.
@@ -453,10 +490,10 @@ Every funding route of a deal, read as an opportunity and ranked (`src/domain/op
 - **The figures.** The chosen route is read on the deal as it stands. Every other route is read on its own terms, with the amount a lender approved where one stands. Each card shows the cost, the change to the financing, the office's fee, the client's net with what is confirmed and what is estimated, and the source and date of every assumption.
 - **The plan.** The fee plan's print now holds the terms of the chosen route's lenders, so a lender's term changing drops the approval and says so (`planMoves.lenders`). A plan is not approved on a route a lender refused or a confirmed condition blocks (`BLOCKED`).
 - **The report** (`makeReport`, table `opportunity_reports`) saves the study as it stands, worked out again on the server, with its day and author. It is refused until the client's consent is recorded (`NO_CONSENT`) or when there is nothing to report. It never changes. Its PDF is the browser's print of its page. It shows the office's fee, so it is for the office and not for the client.
-- **A written approval the deal is not counted on** (`approvalsApart`, `approvalNotes` in `src/server/knowledge/service.ts`). A lender's written yes names an amount, and recording it changes the deal only when the person ticks "احسب الصفقة على هذا المبلغ". When a part of the deal is counted on an amount that is none of the written approvals standing for it (written, the lender's latest, within three months), the deal's page says so among its notes and the messages page says it above the composer, with the lender, both amounts and what to do. It is said and never decided: no figure, plan, gate or message changes. It goes quiet when the deal is counted on the approved amount, the paper is sent back, the lender answers again, or the deal ends. In the demo the invented client with the made-up bank's written approval shows it. It came from an outside review of the demo (2026-11-25), which read that file's two nets as a contradiction.
+- **A written approval the deal is not counted on** (`approvalsApart`, `approvalNotes` in `src/server/knowledge/service.ts`). A lender's written yes names an amount, and recording it changes the deal only when the person ticks "احسب الصفقة على هذا المبلغ". When a part of the deal is counted on an amount that is none of the written approvals standing for it (written, the lender's latest, within three months), the deal's page says so among its notes and the messages page says it above the composer, with the lender, both amounts and what to do. It changes no figure and no plan; since 2026-11-27 it shuts the client's final offer (see "The client's final offer"). It goes quiet when the deal is counted on the approved amount, the paper is sent back, the lender answers again, or the deal ends. In the demo the invented client with the made-up bank's written approval shows it, with her final offer shut although her plan stands; another invented client, with no such paper, has his offer open (`DEMO_PLAN_OFFER`). It came from an outside review of the demo (2026-11-25), which read that file's two nets as a contradiction.
 - **Where it shows.** `/deals/[id]/opportunities` (the cards, the classes and the reports), `/deals/[id]/opportunities/reports/[reportId]`, and a section of the client's file with the first five, the chosen plan and its state. In the demo one invented client has a written approval from the made-up bank and another a refusal from the made-up finance company (`seedDemoReplies`).
 
-Choices the owner has not reviewed: a written approval at another amount is a warning and does not close the client's final offer (asked of him on 2026-11-25); a lender's answer holds three months, as a term does; a mortgage amount stays an estimate until a lender's offer, since it rests on the expected valuation; a refusal older than three months caps the opportunity at theoretical rather than barring it; a doubt about an amount term lowers the confidence and not the class.
+Choices the owner has not reviewed: any lender's standing written approval for a part counts, not only the lender the deal is to go to, so a deal counted on one lender's estimate while another's letter names another amount has its offer shut until a written amount is taken or answered again; a lender's answer holds three months, as a term does; a mortgage amount stays an estimate until a lender's offer, since it rests on the expected valuation; a refusal older than three months caps the opportunity at theoretical rather than barring it; a doubt about an amount term lowers the confidence and not the class.
 
 ## Requests to lenders
 
@@ -578,12 +615,12 @@ Worth a decision before the switch: files live in Postgres, so the database grow
 `/reports` is one page for the manager (`audit.view`, as the audit log, since it names clients and their fees), reached from the account page beside the accounts, the log and the fee policy. It came from an outside review of the demo (2026-11-25) that asked for management reports; it adds nothing to enter and changes nothing that exists.
 
 - **What it counts** (`monthReport` in `src/domain/report`, `monthView` in `src/server/reports/service.ts`). For one month in Riyadh: the deals opened (the day a deal's first stage was recorded, as its page counts it), closed and lost (the day it entered that stage), the closed deals' fees and the average days from opening to closing, each lender's answers (approvals, refusals, how many in writing), and the requests sent and answered, with those waiting now said only of the current month.
-- **A fee as counted, never as collected.** A closed deal's fee is its fee as the deal was last counted. What the office actually collected is not recorded; the page says so, and recording it waits on the owner (asked of him on 2026-11-25).
+- **A fee as counted, and a fee as collected.** A closed deal's fee is its fee as the deal was last counted. What the office actually collected is another figure, `deals.fee_collected`, recorded by a person on the closed deal (see "The fee collected"). The month says the counted total, the collected total and on how many of the closed deals an amount was recorded (`collectedFees`, `collectedOn`); the two totals are never added, and a deal with nothing recorded is said as not recorded, never as nothing collected.
 - **The months** run from the month of the first deal to the current one, so the page never offers an empty past or a future month. An address with another month falls back to the current one.
 
 `tests/domain/report.test.ts` holds the counting, `tests/copy/report.test.ts` the wording, and `tests/server/demo.test.ts` the demonstration's closed deal in September and lost one in October.
 
-Choices the owner has not reviewed: the manager alone sees it; a deal counts in the month its study began and the month it ended; an answer recorded with a paper counts as written even if the paper is later sent back; the average and not the middle value.
+Choices the owner has not reviewed: the manager alone sees it; a collected fee counts in the month its deal closed, whenever it was recorded; a deal counts in the month its study began and the month it ended; an answer recorded with a paper counts as written even if the paper is later sent back; the average and not the middle value.
 
 ## The database underneath
 

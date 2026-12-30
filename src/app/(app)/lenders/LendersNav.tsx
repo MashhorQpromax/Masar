@@ -3,6 +3,7 @@ import Link from "next/link";
 const PLACES = [
   { href: "/lenders", label: "الشروط" },
   { href: "/lenders/calculator", label: "الحاسبة" },
+  { href: "/lenders/vat", label: "تمويل الضريبة" },
   { href: "/lenders/knowledge", label: "الخبرة" },
   { href: "/lenders/requests", label: "الطلبات" },
   { href: "/lenders/contacts", label: "التواصل" },

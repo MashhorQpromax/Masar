@@ -120,3 +120,29 @@ export const productConditions = masar.table(
   },
   (t) => [index("product_conditions_product_idx").on(t.productId)],
 );
+
+/**
+ * A lender's finance on a business's VAT returns. Kept apart from `products`, whose terms speak of a
+ * salary. A null term is one the lender does not publish: the study asks about it and assumes nothing.
+ */
+export const vatProducts = masar.table(
+  "vat_products",
+  {
+    id: id(),
+    lenderId: integer()
+      .notNull()
+      .references(() => lenders.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    minAmount: money(),
+    maxAmount: money(),
+    maxTenor: integer(),
+    rateFrom: percent(),
+    salesShare: percent(),
+    minMonths: integer(),
+    sourceUrl: text(),
+    /** The day the source was read, as a day in Riyadh. */
+    checkedOn: date({ mode: "string" }),
+    active: boolean().notNull().default(true),
+  },
+  (t) => [uniqueIndex("vat_products_lender_idx").on(t.lenderId)],
+);

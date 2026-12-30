@@ -6275,6 +6275,19 @@
     color: var(--color-muted);
   }
 
+  .vat-terms {
+    grid-column: 1 / -1;
+  }
+  .vat-terms .route-figures dd {
+    font-size: 16px;
+  }
+  .vat-terms .calc-basis {
+    margin: 10px 0 0;
+  }
+  .vat-edit {
+    margin-top: 16px;
+  }
+
   .calc-pair {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
@@ -7811,6 +7824,16 @@
   .approve textarea:focus-visible {
     outline: none;
     border-color: var(--color-navy);
+  }
+  /* What the office collected of a closed deal's fee: one field with its button beside it, so the tile stays short. */
+  .collected {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    justify-items: stretch;
+  }
+  .collected > .field-hint,
+  .collected > .said {
+    grid-column: 1 / -1;
   }
   /* A client may take their consent back. Recording it is one fold away, never one slip away. */
   .an-consent > summary {

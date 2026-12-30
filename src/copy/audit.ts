@@ -61,6 +61,7 @@ const AUDIT_ACTION: Record<AuditAction, string> = {
   "deal.save": "حفظ أرقام الصفقة",
   "deal.fee": "تعديل أتعاب الصفقة",
   "deal.fee_approve": "اعتماد خطة الأتعاب",
+  "deal.fee_collected": "تسجيل الأتعاب المحصلة",
   "deal.report": "حفظ تقرير الفرص",
   "settings.fees": "تغيير سياسة الأتعاب",
   "deal.stage": "نقل الصفقة",
@@ -91,6 +92,7 @@ const AUDIT_ACTION: Record<AuditAction, string> = {
   "lender.contact_add": "وسيلة تواصل لجهة",
   "lender.contact_check": "التحقق من وسيلة تواصل",
   "lender.contact_stop": "إيقاف وسيلة تواصل",
+  "lender.vat_save": "شروط تمويل ضريبة القيمة المضافة",
   "request.prepare": "تجهيز طلب لجهة",
   "request.approve": "اعتماد طلب لجهة",
   "request.send": "تسجيل إرسال طلب لجهة",
@@ -290,6 +292,14 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
       const terms = readTerms(d.terms);
       return joined([amount != null && `أتعاب ${money(amount)}`, net != null && `يبقى للعميل ${money(net)}`, fee && feeText(fee), terms && termsText(terms)]);
     }
+    case "deal.fee_collected": {
+      // What was collected beside what was counted, and the amount it replaced when one was recorded before.
+      const after = number(d.after);
+      const before = number(d.before);
+      const fee = number(d.counted);
+      if (after == null) return before != null ? `أُلغي تسجيل ${money(before)}` : "";
+      return joined([fee != null ? `حُصّل ${money(after)} من ${money(fee)} محسوبة` : `حُصّل ${money(after)}`, before != null && `كان المسجل ${money(before)}`]);
+    }
     case "deal.report": {
       const count = number(d.opportunities);
       return count != null ? counted(count, { one: "فرصة واحدة", two: "فرصتان", few: "فرص", many: "فرصة" }) : "";
@@ -352,6 +362,8 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
     }
     case "lender.rule_add":
       return joined([isRuleKind(d.kind) && RULE_KIND[d.kind], text(d.lender) ?? "كل الجهات", text(d.title)]);
+    case "lender.vat_save":
+      return text(d.lender) ?? "";
     case "lender.rule_archive":
       return text(d.title) ?? "";
     case "lender.contact_add":

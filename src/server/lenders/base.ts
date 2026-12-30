@@ -79,3 +79,9 @@ export const BASE_RULES: BaseRule[] = [
   { lender: null, financeType: null, kind: "warning", title: "الإيقاف أو قرار التنفيذ يغلق كل الجهات", body: "أي إيقاف خدمات أو قرار تنفيذ يمنع التمويل حتى يُرفع ويظهر الرفع في سمة." },
   { lender: null, financeType: "personal", kind: "tip", title: "كثرة الاستعلامات تضر", body: "أكثر من 3 أو 4 استعلامات في 6 أشهر تجعل البنك يتردد. لا تقدّم لعدة جهات معاً، وابدأ بالأنسب." },
 ];
+
+/** VAT finance as two lenders publish it on their own sites, read on `checkedOn`. A term a site does not state is null. */
+export const BASE_VAT_PRODUCTS = [
+  { lender: "مصرف الراجحي", name: "تمويل شهادات ضريبة القيمة المضافة", minAmount: 250_000, maxAmount: 5_000_000, maxTenor: 60, rateFrom: 9.5, sourceUrl: "https://www.alrajhibank.com.sa/en/Business/Finance/VAT-Finance", checkedOn: "2026-12-30" },
+  { lender: "إمكان للتمويل", name: "تمويل الإقرارات الضريبية", minAmount: null, maxAmount: 5_000_000, maxTenor: null, rateFrom: null, sourceUrl: "https://www.emkanfinance.com.sa/ar/sme", checkedOn: "2026-12-30" },
+];
