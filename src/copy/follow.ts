@@ -67,7 +67,7 @@ export function dayChoices(today: string, options: { withToday?: boolean } = {})
 }
 
 /** What the list says once something was saved. */
-export const SAVED: Record<string, string> = { follow: "حُفظت المتابعة", new: "أُضيفت المعاملة", closed: "أُقفلت المعاملة", told: "وصلت كلمتك للوسيط" };
+export const SAVED: Record<string, string> = { follow: "حُفظت المتابعة", new: "أُضيفت المعاملة", closed: "أُقفلت المعاملة", told: "وصلت كلمتك للوسيط", taken: "صارت معك" };
 
 /** What the system writes on a file itself. */
 export const REOPENED_SAID = "أُعيد فتح المعاملة.";

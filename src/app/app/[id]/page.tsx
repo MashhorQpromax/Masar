@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BROKER_FILE_SAID } from "@/copy/brokers";
 import { NOTE_KIND, phoneText } from "@/copy/clients";
-import { dayChoices, dueText, FOLLOW_OF, FOLLOW_STATE, withText } from "@/copy/follow";
+import { dayChoices, dueText, FOLLOW_OF, FOLLOW_STATE, SAVED, withText } from "@/copy/follow";
 import { agoText } from "@/copy/messages";
 import { can, mayEnter } from "@/domain/auth";
 import { isBrokerLine } from "@/domain/brokers";
@@ -16,6 +16,7 @@ import { BackIcon } from "@/ui/icons";
 import { assign, reopen, tieBroker } from "../actions";
 import { ChatIcon, PhoneIcon } from "../art";
 import { askOf, telOf, waOf } from "../parts";
+import { Saved } from "../Saved";
 import { Attach } from "./Attach";
 import { BrokerWord } from "./BrokerWord";
 import { CloseForm } from "./CloseForm";
@@ -23,7 +24,7 @@ import { FollowForm } from "./FollowForm";
 import { Pick } from "./Pick";
 import { Take } from "./Take";
 
-export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function RequestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string | string[] }> }) {
   const me = await requireInApp();
   // Working a request is one right: writing on it, seeing the number to call, and opening its files.
   const mayWork = can(me.role, "follow.work");
@@ -55,8 +56,12 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   // The broker of a closed request can still be written to, while their link opens.
   const word = ended && mayWork && card.broker?.active ? { name: card.broker.name, waits: card.brokerSpoke } : null;
 
+  // Taking a request is the one thing saved here that leaves the person on this page.
+  const saved = [(await searchParams).saved].flat()[0] === "taken" ? SAVED.taken : undefined;
+
   return (
     <>
+      {saved && <Saved text={saved} />}
       <div className="fa-head">
         <Link className="back" href="/app">
           <BackIcon />

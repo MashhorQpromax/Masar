@@ -27,7 +27,15 @@ export function CloseForm({ clientId, broker }: { clientId: number; /** The brok
         <button type="button" aria-pressed={outcome === "lost"} onClick={() => setOutcome("lost")}>
           لم تنجح
         </button>
-        <button type="button" aria-pressed={outcome === "won"} onClick={() => setOutcome("won")}>
+        <button
+          type="button"
+          aria-pressed={outcome === "won"}
+          onClick={() => {
+            setOutcome("won");
+            // A reason picked for a request that failed is not how one that succeeded ended.
+            if (WHY.includes(reason)) setReason("");
+          }}
+        >
           تمّت
         </button>
       </div>

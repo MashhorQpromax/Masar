@@ -145,10 +145,13 @@ export async function take(file: number, _before: FollowAnswer): Promise<FollowA
   const actor = await requireInApp("follow.work");
   const clientId = fileOf(file);
   if (clientId == null) return NO_FILE;
-  return attempt(async () => {
+  const answer = await attempt(async () => {
     await takeRequest(await getDb(), { clientId, actor, seen: followScope(actor) });
     refresh(clientId);
   });
+  // The row that offered it goes, and nothing else on the page changes: the page says it was taken.
+  if (answer.done) redirect(`/app/${clientId}?saved=taken`);
+  return answer;
 }
 
 /** Gives a request to a person of the office, or to nobody. */
