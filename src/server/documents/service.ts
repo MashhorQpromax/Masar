@@ -139,8 +139,8 @@ async function paperRow(tx: Tx, clientId: number, code: string, now: Date) {
   return row;
 }
 
-/** How a file came in when no person of the office uploaded it: the client's own link, or WhatsApp. */
-export type FileRoute = "portal" | "whatsapp";
+/** How a file came in when no person of the office uploaded it: the client's own link, WhatsApp, or a broker's link. */
+export type FileRoute = "portal" | "whatsapp" | "broker";
 
 const filesOf = async (tx: Tx, paperId: number): Promise<number> =>
   (await tx.select({ n: count() }).from(documentFiles).where(eq(documentFiles.docId, paperId)))[0]?.n ?? 0;
@@ -153,7 +153,7 @@ const filesOf = async (tx: Tx, paperId: number): Promise<number> =>
  */
 export async function keepFile(
   tx: Tx,
-  args: { clientId: number; code: string; name: string; bytes: Uint8Array; actor: Actor; now: Date; makeRoom?: boolean; via?: FileRoute },
+  args: { clientId: number; code: string; name: string; bytes: Uint8Array; actor: Actor; now: Date; makeRoom?: boolean; via?: FileRoute; /** How many files the paper may hold, when it is not the usual number. */ room?: number },
 ): Promise<{ paperId: number; fileId: number; added: boolean }> {
   const { bytes, now } = args;
   if (bytes.length > FILE_MAX_BYTES) throw new DomainError("FILE_TOO_LARGE", `${bytes.length} bytes`);
@@ -168,7 +168,7 @@ export async function keepFile(
     .where(and(eq(documentFiles.docId, paper.id), eq(documentFiles.sha256, sha256)));
   if (same) return { paperId: paper.id, fileId: same.id, added: false };
 
-  if ((await filesOf(tx, paper.id)) >= PAPER_MAX_FILES) {
+  if ((await filesOf(tx, paper.id)) >= (args.room ?? PAPER_MAX_FILES)) {
     if (!args.makeRoom) throw new DomainError("FILE_LIMIT", `paper ${paper.code}`);
     const [oldest] = await tx.select({ id: documentFiles.id }).from(documentFiles).where(eq(documentFiles.docId, paper.id)).orderBy(asc(documentFiles.id)).limit(1);
     await tx.delete(documentFiles).where(eq(documentFiles.id, oldest!.id));

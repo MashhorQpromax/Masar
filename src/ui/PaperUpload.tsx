@@ -4,7 +4,7 @@ import { useId, useRef, useState, useTransition } from "react";
 import { paperError } from "@/copy/documents";
 import { ltr } from "@/copy/format";
 import { FILE_ACCEPT, FILE_MAX_BYTES, IMAGE_MAX_SIDE } from "@/domain/documents/files";
-import { PlusIcon, UploadIcon } from "./icons";
+import { ClipIcon, PlusIcon, UploadIcon } from "./icons";
 
 /** A picture this light and this small is sent as it is. */
 const LIGHT_BYTES = 900 * 1024;
@@ -38,16 +38,31 @@ async function lighter(file: File): Promise<File> {
   return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" });
 }
 
-/** How the button looks: a small plus beside the files already there, a quiet button, or the one thing to do. */
-export type UploadLook = "more" | "soft" | "navy";
+/** How the button looks: a small plus beside the files already there, a clip beside what is being written, a quiet button, or the one thing to do. */
+export type UploadLook = "more" | "clip" | "soft" | "navy";
 
 /**
  * One button: pick the files of a paper and they go up, one after another. There is nothing else to
  * fill in, so choosing the files sends them. `send` keeps one file and answers with the code of why
  * it could not.
  */
-export function PaperUpload({ send, name, look }: { send: (body: FormData) => Promise<{ error?: string }>; name: string; look: UploadLook }) {
-  const more = look === "more";
+export function PaperUpload({
+  send,
+  name,
+  look,
+  label = "ارفع",
+  error: say = paperError,
+}: {
+  send: (body: FormData) => Promise<{ error?: string }>;
+  name: string;
+  look: UploadLook;
+  /** What the button says, where "ارفع" is not the word for it. */
+  label?: string;
+  /** How a refusal is worded, where the page has its own words for one. */
+  error?: (code: string) => string;
+}) {
+  const clip = look === "clip";
+  const more = look === "more" || clip;
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ at: number; of: number } | null>(null);
   const [busy, start] = useTransition();
@@ -98,13 +113,26 @@ export function PaperUpload({ send, name, look }: { send: (body: FormData) => Pr
         aria-label={`ارفع ${name}`}
         onChange={(event) => picked([...(event.target.files ?? [])])}
       />
-      <label htmlFor={id} className={more ? "file file-more" : look === "navy" ? "btn btn--navy" : "btn btn--soft"} aria-busy={busy}>
-        {more ? <PlusIcon size={16} /> : <UploadIcon size={16} />}
-        {busy && progress ? (progress.of > 1 ? `يرفع ${ltr(progress.at)} من ${ltr(progress.of)}` : "يرفع") : more ? <span className="sr-only">أضف ملفاً إلى {name}</span> : "ارفع"}
+      <label htmlFor={id} className={clip ? "upload-clip" : more ? "file file-more" : look === "navy" ? "btn btn--navy" : "btn btn--soft"} aria-busy={busy}>
+        {clip ? <ClipIcon size={22} /> : more ? <PlusIcon size={16} /> : <UploadIcon size={16} />}
+        {clip ? (
+          // The clip has no room for words: it turns while a file goes up, and a reader of the screen hears the count.
+          <span className="sr-only">{busy && progress ? `يرفع ${ltr(progress.at)} من ${ltr(progress.of)}` : `أرفق ${name}`}</span>
+        ) : busy && progress ? (
+          progress.of > 1 ? (
+            `يرفع ${ltr(progress.at)} من ${ltr(progress.of)}`
+          ) : (
+            "يرفع"
+          )
+        ) : more ? (
+          <span className="sr-only">أضف ملفاً إلى {name}</span>
+        ) : (
+          label
+        )}
       </label>
       {error && (
         <p key={error} role="alert" className="said" data-bad>
-          {paperError(error)}
+          {say(error)}
         </p>
       )}
     </div>

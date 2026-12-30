@@ -38,8 +38,8 @@ const DEAL_PAPER: Record<string, string> = {
   transfer_deed: "صك العقار بعد الإفراغ لطرفنا",
 };
 
-/** The tray of pictures and documents a client sent by WhatsApp, before a person puts each under its paper. */
-export const TRAY = "وصل في واتساب";
+/** The tray of pictures and documents that came in by WhatsApp, from a broker or from the follow-up app, before a person puts each under its paper. */
+export const TRAY = "وصل ولم يُفرز";
 
 /**
  * What a paper is called. One a person added carries the name they gave it. A few papers read

@@ -22,6 +22,12 @@ export const FILE_MAX_BYTES = 4 * 1024 * 1024;
 /** The most files one paper holds: a statement photographed page by page fits, a mistake does not run away. */
 export const PAPER_MAX_FILES = 12;
 
+/**
+ * The most files the tray of a request holds: what a broker or the follow-up app sent in and nobody
+ * has put under its paper yet. A request arrives with its deeds, identities and statements together.
+ */
+export const TRAY_MAX_FILES = 30;
+
 /** A picture's longer side after it is made smaller in the browser. A4 stays readable and the file stays light. */
 export const IMAGE_MAX_SIDE = 2200;
 
