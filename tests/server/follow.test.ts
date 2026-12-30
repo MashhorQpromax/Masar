@@ -266,6 +266,7 @@ describe("the demonstration's requests", () => {
         ["مؤسسة الواحة للتجارة", "ahead"],
         ["تركي", "ahead"],
         ["سارة", "ahead"],
+        ["هند", "undated"],
         ["عبير", "undated"],
       ]);
       expect(rows[0]).toMatchObject({ due: addDays(today, -2), state: "waiting_reply", nextStep: "إعادة الاتصال", last: "تواصلنا معه ولم يرد." });
@@ -274,8 +275,8 @@ describe("the demonstration's requests", () => {
       const ended = await listFollow(demo.db, { ended: true });
       expect(ended.map((found) => [found.name, found.state, found.last])).toEqual([["ياسر", "lost", "لم يرد بعد ثلاث محاولات."]]);
       expect(rows.find((found) => found.name === "سارة")!.due).toBe("2027-01-06");
-      // Seven files more than the demonstration had, and none of them took a deal's file.
-      expect((await demo.db.select({ id: clients.id }).from(clients)).length).toBe(before + 7);
+      // Eight files more than the demonstration had, and none of them took a deal's file.
+      expect((await demo.db.select({ id: clients.id }).from(clients)).length).toBe(before + 8);
     } finally {
       await demo.close();
     }

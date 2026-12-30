@@ -46,11 +46,17 @@ const AUDIT_ACTION: Record<AuditAction, string> = {
   "user.passkey_add": "إضافة مفتاح مرور",
   "user.passkey_remove": "حذف مفتاح مرور",
   "user.sessions_end": "إخراج الأجهزة الأخرى",
+  "broker.create": "وسيط جديد",
+  "broker.update": "تعديل وسيط",
+  "broker.link": "رابط جديد لوسيط",
   "client.create": "فتح ملف عميل",
   "client.update": "تعديل بيانات العميل",
   "client.contact": "تعديل بيانات التواصل",
   "client.note": "ملاحظة على الملف",
   "client.follow": "متابعة المعاملة",
+  "client.assign": "إسناد المعاملة",
+  "client.broker": "ربط المعاملة بوسيط",
+  "client.broker_said": "كلمة من الوسيط",
   "client.consent": "موافقة العميل على معالجة بياناته",
   "client.condition_answer": "جواب العميل عن شرط جهة",
   "client.fact_rely": "اعتماد ما في مستند على الملف",
@@ -272,8 +278,16 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
     case "client.follow": {
       // Where the follow-up left the request. What was said about it stays on the file, not in the log.
       const to = text(d.to);
-      return joined([d.opened === true && "معاملة جديدة", to && to in FOLLOW_STATE && d.opened !== true ? `إلى ${FOLLOW_STATE[to as keyof typeof FOLLOW_STATE]}` : null]);
+      const moved = d.opened === true ? "معاملة جديدة" : to && Object.hasOwn(FOLLOW_STATE, to) ? `إلى ${FOLLOW_STATE[to as keyof typeof FOLLOW_STATE]}` : null;
+      // A word to the broker alone moves nothing, so it is said on its own.
+      return joined([moved, d.via === "broker" && "رفعها الوسيط من رابطه", d.took === true && (moved ? "واستلمها" : "استلمها"), d.toBroker === true && (moved ? "مع كلمة للوسيط" : "كلمة للوسيط")]);
     }
+    case "client.assign":
+      return d.took === true ? "استلمها بنفسه" : d.to == null ? "أُعيدت بلا مسؤول" : "";
+    case "client.broker":
+      return d.to == null ? "فُك ربطها" : "";
+    case "broker.update":
+      return joined([strings(d.changed).includes("name") && "الاسم", strings(d.changed).includes("phone") && "الجوال", d.active === false && "أُوقف رابطه", d.active === true && "عاد رابطه يعمل"]);
     case "client.reject":
       return text(d.reason) ?? "";
     case "credit.report_review":
@@ -317,9 +331,8 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
       return joined([before && `كانت: ${policyText(before)}`, after && `صارت: ${policyText(after)}`]);
     }
     case "doc.upload": {
-      // A file that came by WhatsApp and waits to be put under its paper says so in its own name.
-      const label = paper(d.paper);
-      return joined([label, d.via === "whatsapp" && !label?.includes("واتساب") && "من واتساب", d.via === "portal" && "من صفحة العميل"]);
+      // The paper it was put under, then the way it came in when that was not a person of the office.
+      return joined([paper(d.paper), d.via === "whatsapp" && "من واتساب", d.via === "portal" && "من صفحة العميل", d.via === "broker" && "من الوسيط"]);
     }
     case "doc.review": {
       const verdict = text(d.verdict);

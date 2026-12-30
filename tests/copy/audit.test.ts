@@ -93,8 +93,10 @@ describe("the detail beside an event", () => {
     expect(auditDetail("doc.upload", { paper: "id" })).toBe("الهوية الوطنية");
     expect(auditDetail("doc.upload", { paper: "id", via: "portal" })).toBe("الهوية الوطنية، من صفحة العميل");
     expect(auditDetail("doc.upload", { paper: "id", via: "whatsapp" })).toBe("الهوية الوطنية، من واتساب");
-    // A file waiting to be put under its paper already says where it came from.
-    expect(auditDetail("doc.upload", { paper: "inbox", via: "whatsapp" })).toBe("وصل في واتساب");
+    // A file waiting to be put under its paper says which way it came in.
+    expect(auditDetail("doc.upload", { paper: "inbox", via: "whatsapp" })).toBe("وصل ولم يُفرز، من واتساب");
+    expect(auditDetail("doc.upload", { paper: "inbox", via: "broker" })).toBe("وصل ولم يُفرز، من الوسيط");
+    expect(auditDetail("doc.upload", { paper: "inbox" })).toBe("وصل ولم يُفرز");
     expect(auditDetail("doc.review", { paper: "deed", verdict: "verified" })).toBe("صك العقار، سليم");
     expect(auditDetail("doc.review", { paper: "deed", verdict: "rejected" })).toBe("صك العقار، يُعاد");
     expect(auditDetail("doc.move", { from: "inbox", to: "deed" })).toBe("إلى صك العقار");
@@ -102,6 +104,34 @@ describe("the detail beside an event", () => {
     expect(auditDetail("doc.open", { paper: "custom:7" })).toBe("مستند أضفناه");
     expect(auditDetail("doc.open", { paper: "no_such_paper" })).toBe("");
     expect(auditDetail("doc.open", {})).toBe("");
+  });
+
+  it("says where a follow-up left a request, who took it, and never what was said", () => {
+    expect(auditDetail("client.follow", { to: "new", opened: true })).toBe("معاملة جديدة");
+    expect(auditDetail("client.follow", { to: "new", opened: true, broker: 3, via: "broker" })).toBe("معاملة جديدة، رفعها الوسيط من رابطه");
+    expect(auditDetail("client.follow", { from: "new", to: "waiting_docs", event: "asked_docs" })).toBe("إلى بانتظار مستندات");
+    expect(auditDetail("client.follow", { from: "new", to: "studying", took: true, toBroker: true })).toBe("إلى قيد الدراسة، واستلمها، مع كلمة للوسيط");
+    expect(auditDetail("client.follow", { from: "studying", to: "lost", took: true })).toBe("إلى لم تنجح، واستلمها");
+    // A word to the broker alone moves nothing.
+    expect(auditDetail("client.follow", { toBroker: true })).toBe("كلمة للوسيط");
+    expect(auditDetail("client.follow", { toBroker: true, took: true })).toBe("استلمها، كلمة للوسيط");
+    expect(auditDetail("client.follow", { to: "toString" })).toBe("");
+    expect(auditDetail("client.follow", { to: "new", said: "راتبه 9000 ورقمه 0500000031" })).toBe("إلى جديدة");
+  });
+
+  it("says who a request went to only by what happened, and what changed about a broker without a mobile", () => {
+    expect(auditDetail("client.assign", { from: null, to: 4, took: true })).toBe("استلمها بنفسه");
+    expect(auditDetail("client.assign", { from: 4, to: null })).toBe("أُعيدت بلا مسؤول");
+    expect(auditDetail("client.assign", { from: 4, to: 5 })).toBe("");
+    expect(auditDetail("client.broker", { from: 2, to: null })).toBe("فُك ربطها");
+    expect(auditDetail("client.broker", { from: null, to: 2 })).toBe("");
+    expect(auditDetail("client.broker_said", { broker: 2 })).toBe("");
+    expect(auditDetail("broker.create", {})).toBe("");
+    expect(auditDetail("broker.link", {})).toBe("");
+    expect(auditDetail("broker.update", { changed: ["name", "phone"] })).toBe("الاسم، الجوال");
+    expect(auditDetail("broker.update", { changed: ["active"], active: false })).toBe("أُوقف رابطه");
+    expect(auditDetail("broker.update", { changed: ["active"], active: true })).toBe("عاد رابطه يعمل");
+    expect(auditDetail("broker.update", { changed: ["phone"], phone: "966500000041" })).toBe("الجوال");
   });
 
   it("says what was written down from a paper, and what the file took from one", () => {

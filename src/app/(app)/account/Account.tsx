@@ -37,7 +37,7 @@ export interface AccountView {
   passkeys: { id: number; name: string; added: string; used: string | null }[];
   devices: { name: string; since: string; how: string; current: boolean }[];
   /** The screens that run the office, for a person who may open them. */
-  office: { users: boolean; audit: boolean; fees: boolean; month: boolean };
+  office: { users: boolean; audit: boolean; fees: boolean; month: boolean; brokers: boolean };
 }
 
 type Way = "password" | "authenticator" | "passkey" | "devices";
@@ -492,7 +492,7 @@ export function Account({ view }: { view: AccountView }) {
         <Note said={said} way="devices" />
       </section>
 
-      {(view.office.users || view.office.audit || view.office.fees || view.office.month) && (
+      {(view.office.users || view.office.audit || view.office.fees || view.office.month || view.office.brokers) && (
         <nav className="tile tile--office" aria-label="إدارة المكتب">
           <p className="label">إدارة المكتب</p>
           <div className="office">
@@ -500,6 +500,13 @@ export function Account({ view }: { view: AccountView }) {
               <Link className="office-door" href="/users">
                 <b>الحسابات</b>
                 <span>من يدخل مسار، وما يحق لكل واحد.</span>
+                <BackIcon />
+              </Link>
+            )}
+            {view.office.brokers && (
+              <Link className="office-door" href="/app/brokers">
+                <b>الوسطاء</b>
+                <span>من يرفع المعاملات من خارج المكتب، ورابط كل واحد.</span>
                 <BackIcon />
               </Link>
             )}

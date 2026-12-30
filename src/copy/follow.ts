@@ -1,6 +1,7 @@
 /** Wording of the follow-up app. */
 import { addDays, daysUntil, followDay, type FollowEvent, type FollowGroup, type FollowKind, type FollowState } from "@/domain/follow";
 import { contactError } from "./clients";
+import { paperError } from "./documents";
 import { countedInWords, dayShort, dueIn } from "./format";
 
 export const FOLLOW_STATE: Record<FollowState, string> = {
@@ -34,6 +35,8 @@ export const FOLLOW_GROUP: Record<FollowGroup, string> = { late: "متأخرة",
 
 const REQUESTS = { one: "معاملة واحدة", two: "معاملتان", few: "معاملات", many: "معاملة" };
 export const requestsCount = (n: number): string => countedInWords(n, REQUESTS);
+/** How many requests are open, with the agreement the count asks for: "معاملتان مفتوحتان", "ثلاث معاملات مفتوحة". */
+export const openCount = (n: number): string => `${requestsCount(n)} ${n === 2 ? "مفتوحتان" : "مفتوحة"}`;
 
 /** The headline of the day: what waits now, late or due today. */
 export const dayHeadline = (waiting: number, open: number): string => (waiting ? requestsCount(waiting) : open ? "لا شيء ينتظرك اليوم" : "ابدأ بأول معاملة");
@@ -64,13 +67,36 @@ export function dayChoices(today: string, options: { withToday?: boolean } = {})
 }
 
 /** What the list says once something was saved. */
-export const SAVED: Record<string, string> = { follow: "حُفظت المتابعة", new: "أُضيفت المعاملة", closed: "أُقفلت المعاملة" };
+export const SAVED: Record<string, string> = { follow: "حُفظت المتابعة", new: "أُضيفت المعاملة", closed: "أُقفلت المعاملة", told: "وصلت كلمتك للوسيط" };
+
+/** What the system writes on a file itself. */
+export const REOPENED_SAID = "أُعيد فتح المعاملة.";
+/** What the broker of a reopened request reads, so the last word they have is not that it was closed. */
+export const REOPENED_TO_BROKER = "أعدنا فتح هذه المعاملة.";
+/** A broker sent a number the office already holds: the number stays on the file that holds it, and the office is told. */
+export const HELD_PHONE_SAID = (fileNo: string): string => `الجوال الذي كتبه الوسيط مسجل في الملف ${fileNo}، فلم يُكتب هنا.`;
+
+/** Whose requests a list shows. */
+export const FOLLOW_OF = { all: "الكل", mine: "معاملاتي", none: "لم تُسند" } as const;
+
+/** Who a request is with, in a word beside it. */
+export const withText = (owner: string | null): string => (owner ? `مع ${owner.trim().split(/\s+/)[0]}` : "لم تُسند");
 
 const ERRORS: Record<string, string> = {
   FOLLOW_EMPTY: "اكتب ما حدث، أو اختر من الأزرار.",
   FOLLOW_ENDED: "هذه المعاملة مقفلة. أعد فتحها أولاً.",
   FOLLOW_DAY: "اختر موعداً من اليوم فصاعداً.",
   FOLLOW_DEAL: "لهذه المعاملة صفقة جارية. تُقفل من صفحة الصفقة.",
+  FOLLOW_TAKEN: "استلمها زميل قبلك. حدّث الصفحة.",
+  ASSIGN_REFUSED: "هذا الحساب لا يتابع معاملات. اختر غيره.",
+  NO_BROKER: "هذه المعاملة بلا وسيط يقرأ ما تكتبه له.",
 };
 export const FOLLOW_ERROR_CODES = Object.keys(ERRORS);
 export const followError = (code: string, params: Record<string, string> = {}): string => ERRORS[code] ?? contactError(code, params);
+
+const FILE_ERRORS: Record<string, string> = {
+  FILE_LIMIT: "في هذه المعاملة 30 ملفاً لم تُفرز، وهو الحد. افرزها من الملف كاملاً ثم أضف.",
+  NOT_FOUND: "هذه المعاملة لم تعد متاحة لك. ارجع إلى القائمة.",
+};
+/** Why a file added to a request from the app was not kept. */
+export const followFileError = (code: string): string => FILE_ERRORS[code] ?? paperError(code);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeText } from "@/copy/format";
 import { accountsText, lastSeenText, ROLE_SAY, signedInText, standingOf, standingText, USERS_ERROR_CODES, usersError, waysText } from "@/copy/users";
-import { can, PERMISSION_NAMES, ROLES } from "@/domain/auth";
+import { can, mayEnter, ownRequestsOnly, PERMISSION_NAMES, ROLES } from "@/domain/auth";
 
 const broken = /undefined|NaN|null|\[object|—|–/;
 const strip = (text: string) => text.replace(/[⁦⁩]/g, "");
@@ -21,7 +21,7 @@ describe("what each role is said to be for", () => {
   it("holds each line to what the role may really do", () => {
     // "كل شيء، ومعه الحسابات وسجل التدقيق."
     for (const permission of PERMISSION_NAMES) expect(can("admin", permission), permission).toBe(true);
-    for (const role of ["analyst", "officer", "viewer"] as const) {
+    for (const role of ["analyst", "officer", "viewer", "clerk"] as const) {
       expect(can(role, "user.manage"), role).toBe(false);
       expect(can(role, "audit.view"), role).toBe(false);
     }
@@ -34,6 +34,11 @@ describe("what each role is said to be for", () => {
     expect(can("officer", "lender.manage")).toBe(false);
     // "يطّلع فقط، ولا يرى جوالاً ولا هوية ولا ملفاً مرفوعاً."
     for (const permission of PERMISSION_NAMES) expect(can("viewer", permission), permission).toBe(false);
+    // "يتابع معاملاته في تطبيق المتابعة فقط، ولا يدخل بقية النظام."
+    expect(PERMISSION_NAMES.filter((permission) => can("clerk", permission))).toEqual(["follow.work"]);
+    expect(mayEnter("clerk", "follow")).toBe(true);
+    expect(mayEnter("clerk", "office")).toBe(false);
+    expect(ownRequestsOnly("clerk")).toBe(true);
   });
 });
 

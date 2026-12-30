@@ -13,10 +13,25 @@ import { DayChips, noSubmit } from "../DayChips";
  * shows only once there is something to save, and the bar above the button says it in a line, so a
  * person who never scrolls still sees what the save leaves behind.
  */
-export function FollowForm({ clientId, state, today, days }: { clientId: number; state: FollowOpen; today: string; days: { day: string; label: string }[] }) {
+export function FollowForm({
+  clientId,
+  state,
+  today,
+  days,
+  broker,
+}: {
+  clientId: number;
+  state: FollowOpen;
+  today: string;
+  days: { day: string; label: string }[];
+  /** The broker who reads what is written for them, and whether their word is the last one, still unanswered. */
+  broker: { name: string; waits: boolean } | null;
+}) {
   const [answer, send] = useActionState<FollowAnswer, FormData>(saveFollow.bind(null, clientId), {});
   const [event, setEvent] = useState<FollowEvent | null>(null);
   const [said, setSaid] = useState("");
+  const [talk, setTalk] = useState(broker?.waits ?? false);
+  const [toBroker, setToBroker] = useState("");
   const [stands, setStands] = useState<FollowOpen>(state);
   const [nextStep, setNextStep] = useState("");
   const [due, setDue] = useState(days[0]?.day ?? "");
@@ -30,7 +45,9 @@ export function FollowForm({ clientId, state, today, days }: { clientId: number;
     setDue(followDay(today, AFTER_EVENT[next].days));
   }
 
-  const ready = event != null || said.trim().length > 0;
+  // A follow-up says what comes next. A word for the broker alone is an answer: it goes as it is and changes nothing else.
+  const logging = event != null || said.trim().length > 0;
+  const ready = logging || toBroker.trim().length > 0;
 
   return (
     <form action={send}>
@@ -46,7 +63,21 @@ export function FollowForm({ clientId, state, today, days }: { clientId: number;
         <input type="hidden" name="event" value={event ?? ""} />
         <textarea name="said" className="fa-text" rows={2} maxLength={1000} value={said} onChange={(e) => setSaid(e.target.value)} placeholder={event ? "أضف تفصيلاً إن أردت" : "أو اكتب ما حدث"} aria-label="ما حدث" />
 
-        {ready && (
+        {broker &&
+          (talk ? (
+            <div className="fa-when">
+              <label className="fa-label" htmlFor="fa-broker">
+                {broker.waits ? `ردّك على ${broker.name}` : `كلمة لـ ${broker.name}`}
+              </label>
+              <textarea id="fa-broker" name="toBroker" className="fa-text" rows={2} maxLength={600} value={toBroker} onChange={(e) => setToBroker(e.target.value)} placeholder="يقرؤها الوسيط في صفحته. ما تكتبه في الأعلى لا يراه." />
+            </div>
+          ) : (
+            <button type="button" className="fa-more" onClick={() => setTalk(true)}>
+              اكتب للوسيط
+            </button>
+          ))}
+
+        {logging && (
           <div className="fa-when">
             <label className="fa-label" htmlFor="fa-next">
               الخطوة القادمة
@@ -77,10 +108,12 @@ export function FollowForm({ clientId, state, today, days }: { clientId: number;
       </div>
       {ready && (
         <div className="fa-bar">
-          <p className="fa-bar-note" aria-live="polite">
-            القادم: <b>{nextStep.trim() || "بلا خطوة"}</b> · {dueText(due || null, today)}
-          </p>
-          <SubmitButton className="btn btn--coral">احفظ المتابعة</SubmitButton>
+          {logging && (
+            <p className="fa-bar-note" aria-live="polite">
+              القادم: <b>{nextStep.trim() || "بلا خطوة"}</b> · {dueText(due || null, today)}
+            </p>
+          )}
+          <SubmitButton className="btn btn--coral">{logging ? "احفظ المتابعة" : "أرسل للوسيط"}</SubmitButton>
         </div>
       )}
     </form>

@@ -56,6 +56,12 @@ async function forMe<T extends AccountAnswer = AccountAnswer>(run: (me: Me) => P
   }
 }
 
+/** The account is shown on two pages: the office's, and the follow-up app's for a person kept to it. */
+function refresh(): void {
+  revalidatePath("/account");
+  revalidatePath("/app/me");
+}
+
 const password = z.string().min(1).max(200);
 const code = z.string().min(1).max(40);
 const bad = (): AccountAnswer => ({ error: "INVALID_INPUT" });
@@ -73,7 +79,7 @@ export async function changePassword(current: string, next: string): Promise<Acc
   const answer = await forMe(({ db, session, token, origin, actor }) =>
     changeOwnPassword(db, { userId: session.user.id, ...parsed.data, sessionToken: token, origin, actor }),
   );
-  if (!answer.error) revalidatePath("/account");
+  if (!answer.error) refresh();
   return answer;
 }
 
@@ -96,13 +102,13 @@ export async function finishAuthenticator(typed: string): Promise<AccountAnswer>
   const parsed = code.safeParse(typed);
   if (!parsed.success) return { error: "BAD_CODE" };
   const answer = await forMe(({ db, session, token, actor }) => confirmAuthenticator(db, { userId: session.user.id, sessionToken: token, code: parsed.data, actor }));
-  if (!answer.error) revalidatePath("/account");
+  if (!answer.error) refresh();
   return answer;
 }
 
 export async function stopAuthenticator(): Promise<AccountAnswer> {
   const answer = await forMe(({ db, session, token, actor }) => removeAuthenticator(db, { userId: session.user.id, sessionToken: token, actor }));
-  if (!answer.error) revalidatePath("/account");
+  if (!answer.error) refresh();
   return answer;
 }
 
@@ -151,7 +157,7 @@ export async function finishPasskey(response: unknown): Promise<AccountAnswer> {
       actor,
     });
   });
-  if (!answer.error) revalidatePath("/account");
+  if (!answer.error) refresh();
   return answer;
 }
 
@@ -159,12 +165,12 @@ export async function deletePasskey(id: number): Promise<AccountAnswer> {
   const parsed = z.number().int().positive().safeParse(id);
   if (!parsed.success) return bad();
   const answer = await forMe(({ db, session, token, actor }) => removePasskey(db, { userId: session.user.id, sessionToken: token, passkeyId: parsed.data, actor }));
-  if (!answer.error) revalidatePath("/account");
+  if (!answer.error) refresh();
   return answer;
 }
 
 export async function signOutElsewhere(): Promise<AccountAnswer> {
   const answer = await forMe(({ db, session, token, actor }) => endOtherSessions(db, { userId: session.user.id, sessionToken: token, actor }));
-  if (!answer.error) revalidatePath("/account");
+  if (!answer.error) refresh();
   return answer;
 }

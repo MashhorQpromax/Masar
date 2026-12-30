@@ -1,5 +1,6 @@
 import { boolean, date, index, integer, jsonb, text, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { at, bytea, createdAt, id, masar, money, percent } from "./_shared";
+import { brokers } from "./brokers";
 import { users } from "./identity";
 import { lenders, productConditions } from "./lenders";
 import { lenderRequests } from "./requests";
@@ -51,14 +52,17 @@ export const clients = masar.table(
     followState: text(),
     /** What is asked for, in the follow-up app's own list (`FOLLOW_KINDS`). */
     followKind: text(),
+    /** The person of the office the request is with. Null: nobody took it yet. */
     ownerId: integer().references(() => users.id, { onDelete: "set null" }),
     source: text(),
+    /** The broker who brought the request and follows it through their link. */
+    brokerId: integer().references(() => brokers.id, { onDelete: "set null" }),
     /** When the client consented to processing their personal data (PDPL). */
     consentAt: at(),
     createdAt: createdAt(),
     updatedAt: createdAt(),
   },
-  (t) => [index("clients_status_idx").on(t.status), index("clients_owner_idx").on(t.ownerId)],
+  (t) => [index("clients_status_idx").on(t.status), index("clients_owner_idx").on(t.ownerId), index("clients_broker_idx").on(t.brokerId)],
 );
 
 export const obligations = masar.table(
@@ -164,6 +168,8 @@ export const notes = masar.table(
     kind: text().notNull().default("note"),
     body: text().notNull(),
     userId: integer().references(() => users.id, { onDelete: "set null" }),
+    /** The broker a word was written to, or who wrote it. A broker reads only the words that carry their own number. */
+    brokerId: integer().references(() => brokers.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("notes_client_idx").on(t.clientId)],

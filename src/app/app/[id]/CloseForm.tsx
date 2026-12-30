@@ -8,7 +8,7 @@ import { endFollow, type FollowAnswer } from "../actions";
 const WHY = ["العميل لم يرد", "العميل انسحب", "لم يكتمل الملف", "لا تمويل يناسبه"];
 
 /** Closing a request takes its outcome and a word why. The word is what the next person reads. */
-export function CloseForm({ clientId }: { clientId: number }) {
+export function CloseForm({ clientId, broker }: { clientId: number; /** The broker who follows the request, who is told in a word of their own. */ broker: string | null }) {
   const [answer, send] = useActionState<FollowAnswer, FormData>(endFollow.bind(null, clientId), {});
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<"lost" | "won">("lost");
@@ -42,6 +42,7 @@ export function CloseForm({ clientId }: { clientId: number }) {
         </div>
       )}
       <input name="reason" className="fa-input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={outcome === "lost" ? "السبب" : "كيف انتهت؟ مثلاً: صُرف التمويل"} aria-label="السبب" autoComplete="off" />
+      {broker && <input name="toBroker" className="fa-input" maxLength={600} placeholder={`كلمة لـ ${broker}، إن أردت. السبب لا يراه.`} aria-label="كلمة للوسيط" autoComplete="off" />}
       {answer.error && (
         <p key={answer.error} role="alert" className="fa-error">
           {followError(answer.error, answer.params)}
