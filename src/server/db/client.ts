@@ -91,6 +91,7 @@ async function open(): Promise<Connection> {
   const { seedDemoLenders, seedDemoReplies } = await import("../demo/lenders");
   const { seedDemoApprovals, seedDemoPlans } = await import("../demo/approvals");
   const { seedDemoContacts, seedDemoRequests } = await import("../demo/requests");
+  const { seedDemoFollow } = await import("../demo/follow");
   const now = new Date();
   await seedDemo(connection.db, now);
   await seedDemoLenders(connection.db, now);
@@ -100,6 +101,8 @@ async function open(): Promise<Connection> {
   await seedDemoRequests(connection.db, now);
   await seedDemoReplies(connection.db, now);
   await seedDemoPlans(connection.db, now);
+  // Requests being followed are files of their own, beside the ones that already have deals.
+  await seedDemoFollow(connection.db, now);
   return connection;
 }
 

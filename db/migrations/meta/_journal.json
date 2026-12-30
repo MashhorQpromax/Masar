@@ -120,6 +120,13 @@
       "when": 1798655337430,
       "tag": "0016_vat_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798660905633,
+      "tag": "0017_follow_up",
+      "breakpoints": true
     }
   ]
 }

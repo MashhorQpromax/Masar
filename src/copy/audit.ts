@@ -8,6 +8,7 @@ import { openText } from "./approval";
 import { ROLE } from "./auth";
 import { STAGE } from "./deal";
 import { feeText, policyText, termsText } from "./fees";
+import { FOLLOW_STATE } from "./follow";
 import type { PaperFact } from "@/domain/eligibility";
 import { factValue, PAPER_STATUS, paperLabel, sourcePaper, statedLine } from "./documents";
 import { counted, dayFull, dayLong, dayOfIso, days, ltr, money, type CountForms } from "./format";
@@ -49,6 +50,7 @@ const AUDIT_ACTION: Record<AuditAction, string> = {
   "client.update": "تعديل بيانات العميل",
   "client.contact": "تعديل بيانات التواصل",
   "client.note": "ملاحظة على الملف",
+  "client.follow": "متابعة المعاملة",
   "client.consent": "موافقة العميل على معالجة بياناته",
   "client.condition_answer": "جواب العميل عن شرط جهة",
   "client.fact_rely": "اعتماد ما في مستند على الملف",
@@ -266,6 +268,11 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
         d.complete === true ? "مكتملة" : d.complete === false && `فيها ${openText({ complete: false, gaps: [], ...counts })}`,
         text(d.reason),
       ]);
+    }
+    case "client.follow": {
+      // Where the follow-up left the request. What was said about it stays on the file, not in the log.
+      const to = text(d.to);
+      return joined([d.opened === true && "معاملة جديدة", to && to in FOLLOW_STATE && d.opened !== true ? `إلى ${FOLLOW_STATE[to as keyof typeof FOLLOW_STATE]}` : null]);
     }
     case "client.reject":
       return text(d.reason) ?? "";

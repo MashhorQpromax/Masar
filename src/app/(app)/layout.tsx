@@ -5,6 +5,7 @@ import { dayLong, initial } from "@/copy/format";
 import { can } from "@/domain/auth";
 import { requireActor } from "@/server/auth/actor";
 import { Dock } from "@/ui/Dock";
+import { HomeScreen } from "@/ui/HomeScreen";
 import { getDb } from "@/server/db/client";
 import { waitingCount } from "@/server/messages/inbox";
 import { ClientsIcon, DealsIcon, InboxIcon, LeaveIcon, LendersIcon, Mark, PlusIcon, RoadIcon } from "@/ui/icons";
@@ -19,6 +20,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const waiting = mayRead ? await waitingCount(await getDb()) : 0;
   return (
     <>
+      <HomeScreen />
       <div className="page">
         <header className="topbar">
           <Link className="brand" href="/">

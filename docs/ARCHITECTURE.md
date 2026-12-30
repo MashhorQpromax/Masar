@@ -18,6 +18,8 @@ src/
                means for banks and finance companies.
     auth/      The four roles, what each may do, and the rule a new password must meet.
     clients/   Where a file stands, and the check of an identity number.
+    follow/    A request being followed: where it stands, the day it is followed up next, the order
+               a list of them is worked through, and what a search of them finds.
     eligibility/ What SAMA's rules leave in an income, what each lender's product would give,
                what a lender may ask for beyond its terms, the ways to a larger amount,
                and the profile a quick estimate is made from.
@@ -42,6 +44,8 @@ src/
                A new client's first deal and a revision of a deal's numbers are each one transaction.
     clients/   Client files: the facts a deal is computed from, how a client is reached, notes,
                file numbering, and the list and the card the people screens read.
+    follow/    The follow-up of requests: opening one, writing down a follow-up, closing and
+               reopening it, and the list and the card the app reads.
     auth/      Who is acting. Every route and action asks here first. Passwords, sessions,
                authenticator codes, one-time codes, passkeys, lockouts, and the accounts themselves.
     credit/    A client's credit reports: the upload, the reading, the stored record.
@@ -596,6 +600,23 @@ Worth a decision before the switch: files live in Postgres, so the database grow
 - A number the office does not know has three ways out: open a file for it (the new deal form arrives with the number and the name WhatsApp gave), say it is an existing client's number (`claimNumber`: it replaces that client's phone and its messages join the file), or say it needs no answer.
 - The inbox and a stranger's messages ask for `client.view_pii`. A person without it does not see the place in the dock.
 - The demo has six files (four on the road, one completed, one rejected) and one unknown number with two messages.
+
+## The follow-up app
+
+`/app` is Masar for a phone: the requests the office is following, in the order they are worked through. It is the same site and the same sign-in, laid out as one column for a hand, and it installs on a phone's home screen from the browser (`src/app/manifest.ts`, the icons in `public/icons`). There is no store, no separate build and no second copy of the data. `src/domain/follow` holds the rules, `src/server/follow/service.ts` the reading and writing, `src/copy/follow.ts` the wording, and `src/app/app` the screens with their own stylesheet (`follow.css`).
+
+- **A request is a client's file.** Following adds two columns to `clients` (`follow_state`, `follow_kind`, migration `0017_follow_up`) and uses the three the file already had (`next_step`, `next_step_due`, `requested_amount`). A file with no `follow_state` was never followed: it is not on the list, and its file carries a door to the app, where the first word written about it starts its follow-up.
+- **Where a request stands** is one of four open states (new, waiting for a reply, waiting for papers, being studied) or one of two ends (done, not successful). It is not the stage of a deal: most requests are followed for days before there are numbers to compute a deal from.
+- **Opening one needs a name and nothing else** (`openRequest`). A request often arrives through a broker as a name and a number. No salary, age or employer is asked for or guessed; the file takes the schema's own default for the sector and the deal form asks for the facts when a deal is opened. A phone goes through the file's own rules (one form, one file per number), and what the request asks for is written as the file's first note.
+- **A follow-up is what happened, where it leaves the request, what comes next and when** (`logFollow`). Four taps cover the usual cases (no answer, promised to come back, papers asked for, papers arrived); each one writes its sentence in the log and fills in the state, the next step and the day, and each of those can be changed before saving. Typed words alone are a follow-up too. Nothing is saved with nothing to say.
+- **The day of the next follow-up** is a calendar day in Riyadh (`todayIn`). The choices offered skip Friday and Saturday (`followDay`), a day in the past is refused, and any other day can be picked from the phone's own calendar. Nothing is sent or scheduled: the day only orders the list.
+- **The list** (`listFollow`) is late first, the longest wait first, then today, then the days ahead, then requests with no day (`byDue`, `groupOf`). The one that waited longest is offered at the top with its call and WhatsApp buttons. From six open requests on, the list can be searched by name, city, source, next step and file number, and by phone for a person who may see one (`findRequests`).
+- **Closing takes an outcome and a word why** (`closeFollow`), kept as a note of kind `status`. A file with a deal in progress is closed from the deal, where its money is (`FOLLOW_DEAL`). Rejecting a file from the deal ends its follow-up with it and putting it back under study follows it again; a file that was never followed is left out of both. A closed request opens again as a new one (`reopenFollow`).
+- **Who may do what.** Reading the list needs a sign-in. A phone number, and with it the call and WhatsApp buttons, shows only to a person with `client.view_pii`. Adding needs `client.create`, and a follow-up, closing and reopening need `client.edit`. Every write is one transaction with an audit line (`client.follow`), which says where the request went and never what was said about the person.
+- **Opened from the home screen**, Masar starts on the list, also after a sign-in that lands on the map (`src/ui/HomeScreen.tsx`). The app's own link to the whole of Masar is remembered until the app is closed.
+- **The demo** has six open requests (one late, one for today, three ahead, one with no day) and one closed (`seedDemoFollow`), all invented.
+
+Choices the owner has not reviewed: the four open states and their names; the four quick taps and the day each one proposes (one day after no answer and after papers arrived, two after a promise and after asking for papers); follow-up days skip Friday and Saturday; a new request is for today unless another day is picked; closing is refused while a deal is in progress, and a completed deal does not close the follow-up by itself; nobody is assigned to a request and none has a priority; there is no notification and nothing works without a connection.
 
 ## The office: accounts and the audit log
 
