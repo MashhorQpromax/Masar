@@ -30,11 +30,11 @@ import {
 } from "@/domain/eligibility";
 import { foldText } from "@/domain/shared/text";
 import type { Db, Tx } from "../db/client";
-import { lenderRules, lenders, productConditions, products, termSources } from "../db/schema";
+import { lenderRules, lenders, productConditions, products, termSources, vatProducts } from "../db/schema";
 import type { Actor } from "../shared/actor";
 import { audit } from "../shared/audit";
 import { DomainError } from "../shared/errors";
-import { BASE_LENDERS, BASE_PRODUCTS, BASE_RULES } from "./base";
+import { BASE_LENDERS, BASE_PRODUCTS, BASE_RULES, BASE_VAT_PRODUCTS } from "./base";
 import { conditionSchema, newLenderSchema, newProductSchema, productScopeSchema, productTermsSchema, termSourceSchema, type ProductScope, type ProductTerms } from "./input";
 
 const known = <T extends string>(values: readonly T[], list: readonly string[]): T[] => list.filter((v): v is T => (values as readonly string[]).includes(v));
@@ -438,6 +438,7 @@ export async function seedCatalogue(db: Db): Promise<{ lenders: number; products
         maxLtv: p.maxLtv ?? null,
       })),
     );
+    await tx.insert(vatProducts).values(BASE_VAT_PRODUCTS.map(({ lender, ...terms }) => ({ lenderId: idOf.get(lender)!, ...terms })));
     await tx.insert(lenderRules).values(
       BASE_RULES.map((r) => ({ lenderId: r.lender ? idOf.get(r.lender)! : null, financeType: r.financeType, kind: r.kind, title: r.title, body: r.body })),
     );

@@ -22,7 +22,7 @@ export const AUDIT_AREAS = {
   deals: ["deal.save", "deal.fee", "deal.fee_approve", "deal.fee_collected", "deal.report", "deal.stage", "deal.route", "settings.fees", "settings.requests"],
   papers: ["doc.upload", "doc.remove", "doc.move", "doc.review", "doc.state", "doc.add", "doc.drop", "doc.open"],
   messages: ["wa.send", "wa.handled", "link.open", "link.close"],
-  lenders: ["lender.add", "lender.product_add", "lender.product_update", "lender.product_switch", "lender.terms_confirm", "lender.terms_withdraw", "lender.condition_add", "lender.condition_remove", "lender.rule_add", "lender.rule_archive", "lender.decision", "lender.contact_add", "lender.contact_check", "lender.contact_stop", "request.prepare", "request.approve", "request.send", "request.close"],
+  lenders: ["lender.add", "lender.product_add", "lender.product_update", "lender.product_switch", "lender.terms_confirm", "lender.terms_withdraw", "lender.condition_add", "lender.condition_remove", "lender.rule_add", "lender.rule_archive", "lender.decision", "lender.contact_add", "lender.contact_check", "lender.contact_stop", "lender.vat_save", "request.prepare", "request.approve", "request.send", "request.close"],
 } as const;
 
 /**

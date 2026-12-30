@@ -92,6 +92,7 @@ const AUDIT_ACTION: Record<AuditAction, string> = {
   "lender.contact_add": "وسيلة تواصل لجهة",
   "lender.contact_check": "التحقق من وسيلة تواصل",
   "lender.contact_stop": "إيقاف وسيلة تواصل",
+  "lender.vat_save": "شروط تمويل ضريبة القيمة المضافة",
   "request.prepare": "تجهيز طلب لجهة",
   "request.approve": "اعتماد طلب لجهة",
   "request.send": "تسجيل إرسال طلب لجهة",
@@ -361,6 +362,8 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
     }
     case "lender.rule_add":
       return joined([isRuleKind(d.kind) && RULE_KIND[d.kind], text(d.lender) ?? "كل الجهات", text(d.title)]);
+    case "lender.vat_save":
+      return text(d.lender) ?? "";
     case "lender.rule_archive":
       return text(d.title) ?? "";
     case "lender.contact_add":

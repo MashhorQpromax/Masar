@@ -295,6 +295,16 @@ The old system did all of this in one action (`saveProduct`), which also created
 
 Not built, and the old system did not have them either: renaming a lender, moving a product to another kind or lender, and merging two lenders entered twice under different names.
 
+## VAT finance
+
+A business borrows on the VAT returns it filed. `src/domain/vat` holds it apart from the products a person is matched to, because those are measured against a salary and SAMA's rules for individuals. `studyVat` holds the declared sales, the amount and the age of the business against each lender's terms in `masar.vat_products`.
+
+- A term a lender does not publish is null, and null becomes a question to ask that lender. Nothing is assumed, so no result is ever an approval: a lender either does not fit or is to be asked.
+- The installment shown is the least it can be: the announced margin is a starting one, taken on a reducing balance.
+- The first two lenders come from their own sites, read on 2026-12-30 (`BASE_VAT_PRODUCTS`, and migration 0016 for a database that already has lenders). Whoever holds `lender.manage` corrects or adds one on `/lenders/vat`, which stamps the day (`lender.vat_save` in the log).
+
+Not built: a saved VAT study on a client's file, and a VAT request on the road to a lender.
+
 ## The strict reading
 
 A lender's term is a claim about a lender. Until someone checks it against a source it is not known, whichever way it points, and no result given to a client rests on it. This is the first phase of the advanced roadmap, and it sits on top of the engines above without changing a number they produce.
