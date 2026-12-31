@@ -1,5 +1,5 @@
 {
-  "id": "3096d10e-db71-48b1-929a-c09617919872",
+  "id": "95fc41a9-b7c8-46c5-9da2-5d4139453662",
   "prevId": "30706e77-bd9c-4669-b39f-11b75a1cdfa4",
   "version": "7",
   "dialect": "postgresql",
@@ -564,6 +564,102 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "masar.broker_sessions": {
+      "name": "broker_sessions",
+      "schema": "masar",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "broker_id": {
+          "name": "broker_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ip": {
+          "name": "ip",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "broker_sessions_broker_idx": {
+          "name": "broker_sessions_broker_idx",
+          "columns": [
+            {
+              "expression": "broker_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "broker_sessions_expires_idx": {
+          "name": "broker_sessions_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "broker_sessions_broker_id_brokers_id_fk": {
+          "name": "broker_sessions_broker_id_brokers_id_fk",
+          "tableFrom": "broker_sessions",
+          "tableTo": "brokers",
+          "schemaTo": "masar",
+          "columnsFrom": [
+            "broker_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "masar.brokers": {
       "name": "brokers",
       "schema": "masar",
@@ -595,7 +691,7 @@
           "name": "phone",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "active": {
           "name": "active",
@@ -604,27 +700,51 @@
           "notNull": true,
           "default": true
         },
-        "seed": {
-          "name": "seed",
+        "password_hash": {
+          "name": "password_hash",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "token_hash": {
-          "name": "token_hash",
+        "invite_seed": {
+          "name": "invite_seed",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "views": {
-          "name": "views",
+        "invite_hash": {
+          "name": "invite_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invite_expires_at": {
+          "name": "invite_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_logins": {
+          "name": "failed_logins",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
-        "last_view_at": {
-          "name": "last_view_at",
+        "locked_until": {
+          "name": "locked_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_login_at": {
+          "name": "last_login_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -669,11 +789,18 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "brokers_tokenHash_unique": {
-          "name": "brokers_tokenHash_unique",
+        "brokers_phone_unique": {
+          "name": "brokers_phone_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "token_hash"
+            "phone"
+          ]
+        },
+        "brokers_inviteHash_unique": {
+          "name": "brokers_inviteHash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "invite_hash"
           ]
         }
       },

@@ -14,6 +14,8 @@ import type { Origin } from "./signin";
 const secure = process.env.NODE_ENV === "production";
 export const SESSION_COOKIE = secure ? "__Host-masar_session" : "masar_session";
 export const STEP_COOKIE = secure ? "__Host-masar_step" : "masar_step";
+/** A broker's session has a cookie of its own: the office's keepers never read it, and the brokers' keeper reads nothing else. */
+export const BROKER_COOKIE = secure ? "__Host-masar_broker" : "masar_broker";
 
 type Jar = Awaited<ReturnType<typeof cookies>>;
 

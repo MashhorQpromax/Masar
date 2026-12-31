@@ -48,7 +48,8 @@ const AUDIT_ACTION: Record<AuditAction, string> = {
   "user.sessions_end": "إخراج الأجهزة الأخرى",
   "broker.create": "وسيط جديد",
   "broker.update": "تعديل وسيط",
-  "broker.link": "رابط جديد لوسيط",
+  "broker.invite": "دعوة جديدة لوسيط",
+  "broker.password": "كلمة مرور وسيط",
   "client.create": "فتح ملف عميل",
   "client.update": "تعديل بيانات العميل",
   "client.contact": "تعديل بيانات التواصل",
@@ -139,7 +140,12 @@ const METHOD: Record<string, string> = {
   whatsapp: "برمز واتساب",
   code: "برمز واتساب",
   confirm: "عند تأكيد كلمة المرور",
+  password_change: "عند تغيير كلمة المرور",
+  invite: "من دعوته",
 };
+
+/** Which door an event happened at, when it was not the office's own. */
+const door = (d: Record<string, unknown>): string | false => d.door === "broker" && "من باب الوسطاء";
 
 const FIELD: Record<string, string> = {
   phone: "الجوال",
@@ -227,9 +233,18 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
   const d = details ?? {};
   switch (action) {
     case "login":
-      return METHOD[text(d.method) ?? ""] ?? "";
+      return joined([METHOD[text(d.method) ?? ""], door(d)]);
+    case "logout":
+      return door(d) || "";
     case "login_failed":
-      return joined([METHOD[text(d.method) ?? ""], d.inactive === true && "الحساب موقوف", d.stopped === true && "الرمز موقوف لكثرة الخطأ", text(d.email) && `بريد لا حساب له: ${ltr(text(d.email)!)}`]);
+      return joined([
+        METHOD[text(d.method) ?? ""],
+        d.inactive === true && "الحساب موقوف",
+        d.unset === true && "لم يختر كلمة مروره بعد",
+        d.stopped === true && "الرمز موقوف لكثرة الخطأ",
+        text(d.email) && `بريد لا حساب له: ${ltr(text(d.email)!)}`,
+        door(d),
+      ]);
     case "login_code_sent":
       return text(d.failed) ? "لم يُرسل" : "";
     case "user.create":
@@ -280,14 +295,24 @@ export function auditDetail(action: string, details: Record<string, unknown> | n
       const to = text(d.to);
       const moved = d.opened === true ? "معاملة جديدة" : to && Object.hasOwn(FOLLOW_STATE, to) ? `إلى ${FOLLOW_STATE[to as keyof typeof FOLLOW_STATE]}` : null;
       // A word to the broker alone moves nothing, so it is said on its own.
-      return joined([moved, d.via === "broker" && "رفعها الوسيط من رابطه", d.took === true && (moved ? "واستلمها" : "استلمها"), d.toBroker === true && (moved ? "مع كلمة للوسيط" : "كلمة للوسيط")]);
+      return joined([moved, d.via === "broker" && "رفعها الوسيط من حسابه", d.took === true && (moved ? "واستلمها" : "استلمها"), d.toBroker === true && (moved ? "مع كلمة للوسيط" : "كلمة للوسيط")]);
     }
     case "client.assign":
       return d.took === true ? "استلمها بنفسه" : d.to == null ? "أُعيدت بلا مسؤول" : "";
     case "client.broker":
       return d.to == null ? "فُك ربطها" : "";
     case "broker.update":
-      return joined([strings(d.changed).includes("name") && "الاسم", strings(d.changed).includes("phone") && "الجوال", d.active === false && "أُوقف رابطه", d.active === true && "عاد رابطه يعمل"]);
+      return joined([
+        strings(d.changed).includes("name") && "الاسم",
+        strings(d.changed).includes("phone") && "الجوال",
+        d.invited === true && "وجُهزت له دعوة جديدة",
+        d.active === false && "أُوقف حسابه",
+        d.active === true && "عاد حسابه يعمل",
+      ]);
+    case "broker.invite":
+      return d.reset === true ? "توقفت كلمة مروره السابقة" : "";
+    case "broker.password":
+      return d.via === "invite" ? "اختارها من دعوته" : d.via === "change" ? "غيّرها بنفسه" : "";
     case "client.reject":
       return text(d.reason) ?? "";
     case "credit.report_review":

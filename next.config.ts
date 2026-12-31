@@ -27,8 +27,8 @@ const config: NextConfig = {
       { source: "/(.*)", headers: securityHeaders },
       // A client's link is its own key. It is never handed to another site, not even this one's other pages.
       { source: "/s/:token*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
-      // So is a broker's.
-      { source: "/b/:token*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      // So is the invitation a broker chooses their password from.
+      { source: "/b/start/:token*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
     ];
   },
 };

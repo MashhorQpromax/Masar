@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { accountError, signInError } from "@/copy/auth";
 import {
+  BROKER_DOOR_ERROR_CODES,
   BROKER_ERROR_CODES,
   BROKER_FILE_SAID,
   BROKER_SAVED,
   BROKER_STANDING,
   BROKER_STANDING_SAY,
+  brokerAccessSay,
+  brokerDoorError,
   brokerError,
   brokerHeadline,
   brokerInvite,
@@ -20,7 +24,7 @@ import {
 import { contactError, NOTE_KIND } from "@/copy/clients";
 import { paperError } from "@/copy/documents";
 import { FOLLOW_OF, followFileError, HELD_PHONE_SAID, SAVED, withText } from "@/copy/follow";
-import { BROKER_LINES, BROKER_STANDINGS } from "@/domain/brokers";
+import { BROKER_ACCESS, BROKER_LINES, BROKER_STANDINGS } from "@/domain/brokers";
 
 const plain = (text: string) => text.replace(/[⁦⁩]/g, "");
 const broken = /undefined|NaN|null|\[object|[A-Za-z_]{3,}|—|–/;
@@ -88,7 +92,7 @@ describe("what a broker reads about a request", () => {
 
 describe("why something a broker sent was not kept", () => {
   it("has its own word for every refusal a broker can meet", () => {
-    const met = ["BROKER_EMPTY", "BROKER_LIMIT", "UPLOAD_LIMIT", "FILE_LIMIT", "INVALID_INPUT", "NOTE_EMPTY", "NOT_FOUND", "LINK_CLOSED", "DEMO"];
+    const met = ["BROKER_EMPTY", "BROKER_LIMIT", "UPLOAD_LIMIT", "FILE_LIMIT", "INVALID_INPUT", "NOTE_EMPTY", "NOT_FOUND", "DEMO"];
     expect([...BROKER_ERROR_CODES].sort()).toEqual([...met].sort());
     for (const code of met) {
       const said = brokerError(code);
@@ -120,6 +124,37 @@ describe("why something a broker sent was not kept", () => {
   });
 });
 
+describe("what a broker reads at the door", () => {
+  it("gives one sentence for a wrong password and for a number that has no account", () => {
+    expect(brokerDoorError("BAD_CREDENTIALS")).toBe("رقم الجوال أو كلمة المرور غير صحيحة.");
+    // It names both, so it says which of the two was wrong to nobody.
+    expect(brokerDoorError("BAD_CREDENTIALS")).toContain("رقم الجوال");
+    expect(brokerDoorError("BAD_CREDENTIALS")).toContain("كلمة المرور");
+  });
+
+  it("says a lock, a closed address and a password's own rules as the office's people read them", () => {
+    for (const code of ["LOCKED", "TOO_MANY"]) expect(brokerDoorError(code), code).toBe(signInError(code));
+    for (const code of ["WRONG_PASSWORD", "PASSWORD_SHORT", "PASSWORD_LONG"]) expect(brokerDoorError(code, "save"), code).toBe(accountError(code));
+  });
+
+  it("sends a broker whose invitation no longer works back to the office, never to a form", () => {
+    expect(brokerDoorError("INVITE_CLOSED")).toBe("هذه الدعوة لم تعد تعمل. اطلب دعوة جديدة من المكتب.");
+  });
+
+  it("has a word for everything the door can answer, and a plain one for anything else", () => {
+    expect([...BROKER_DOOR_ERROR_CODES].sort()).toEqual(["BAD_CREDENTIALS", "DEMO", "INVITE_CLOSED"]);
+    const met = [...BROKER_DOOR_ERROR_CODES, "LOCKED", "TOO_MANY", "WRONG_PASSWORD", "PASSWORD_SHORT", "PASSWORD_LONG"];
+    for (const code of met) {
+      clean(brokerDoorError(code), code);
+      expect(brokerDoorError(code), code).not.toBe(brokerDoorError("anything"));
+    }
+    expect(new Set(met.map((code) => brokerDoorError(code))).size).toBe(met.length);
+    expect(brokerDoorError("anything")).toBe("تعذر الدخول. حاول مرة أخرى.");
+    expect(brokerDoorError("anything", "save")).toBe("تعذر الحفظ. حاول مرة أخرى.");
+    expect(brokerDoorError("toString")).toBe("تعذر الدخول. حاول مرة أخرى.");
+  });
+});
+
 describe("what the office reads about its brokers", () => {
   it("counts them, and the stopped ones among them, in words that agree", () => {
     expect(brokersText(0, 0)).toBe("لا وسطاء بعد.");
@@ -147,23 +182,55 @@ describe("what the office reads about its brokers", () => {
     for (let total = 0; total <= 12; total++) for (let open = 0; open <= total; open++) clean(brokerLoad(open, total), `${open} of ${total}`);
   });
 
-  it("says when a broker waits for an answer, and when they last looked", () => {
+  it("says when a broker waits for an answer, whether they came in, and when they last looked", () => {
     expect(brokerWaits(1)).toBe("ينتظر ردك");
     expect(plain(brokerWaits(3))).toBe("ينتظر ردك في 3");
     const now = new Date("2026-12-30T09:00:00Z");
-    expect(brokerSeen(null, now)).toBe("لم يفتح صفحته بعد");
-    expect(brokerSeen(new Date("2026-12-30T08:59:40Z"), now)).toBe("فتح صفحته الآن");
-    expect(brokerSeen(new Date("2026-12-30T08:40:00Z"), now)).toBe("فتح صفحته قبل 20 دقيقة");
-    expect(brokerSeen(new Date("2026-12-30T07:00:00Z"), now)).toBe("فتح صفحته قبل ساعتين");
-    clean(brokerSeen(new Date("2026-12-20T07:00:00Z"), now));
+    expect(brokerSeen("in", null, now)).toBe("لم يفتح صفحته بعد");
+    expect(brokerSeen("in", new Date("2026-12-30T08:59:40Z"), now)).toBe("فتح صفحته الآن");
+    expect(brokerSeen("in", new Date("2026-12-30T08:40:00Z"), now)).toBe("فتح صفحته قبل 20 دقيقة");
+    expect(brokerSeen("locked", new Date("2026-12-30T07:00:00Z"), now)).toBe("فتح صفحته قبل ساعتين");
+    expect(brokerSeen("stopped", new Date("2026-12-30T07:00:00Z"), now)).toBe("فتح صفحته قبل ساعتين");
+    // One with an invitation in hand is awaited, new or starting over: what the row says of an earlier account is not said.
+    expect(brokerSeen("invited", null, now)).toBe("بانتظار دخوله");
+    expect(brokerSeen("invited", new Date("2026-12-20T07:00:00Z"), now)).toBe("بانتظار دخوله");
+    expect(brokerSeen("lapsed", null, now)).toBe("انتهت دعوته");
+    for (const access of BROKER_ACCESS) for (const seen of [null, new Date("2026-12-20T07:00:00Z")]) clean(brokerSeen(access, seen, now), access);
   });
 
-  it("writes the message that carries a broker their link", () => {
-    const url = "https://masarfin.com/b/Hpe--8WTC0J-Leh1VpJpMDZNy7rZv4Bx";
-    const invite = brokerInvite("أبو فهد", url);
-    expect(invite.split("\n")).toEqual(["مرحباً أبو فهد، هذه صفحتك في مسار لرفع المعاملات ومتابعتها:", url, "الرابط خاص بك، فلا تشاركه مع أحد."]);
-    // The address stands on a line of its own, so a tap opens it whole.
+  it("says where a broker stands with their account, and nothing of one that simply works", () => {
+    const until = new Date("2027-01-06T07:00:00Z");
+    expect(brokerAccessSay("in", null)).toBe("");
+    expect(brokerAccessSay("invited", until)).toBe("دعوته جاهزة، وتنتظره حتى الأربعاء 6 يناير.");
+    expect(brokerAccessSay("invited", null)).toBe("دعوته جاهزة.");
+    expect(brokerAccessSay("lapsed", null)).toBe("انتهت دعوته قبل أن يختار كلمة مروره.");
+    expect(brokerAccessSay("locked", null)).toBe("حسابه مقفل ربع ساعة بعد محاولات خاطئة. إن نسي كلمة مروره فجهّز له دعوة جديدة.");
+    expect(brokerAccessSay("stopped", null)).toBe("حسابه موقوف. معاملاته باقية عندك كما هي.");
+    for (const access of BROKER_ACCESS) {
+      const said = brokerAccessSay(access, access === "invited" ? until : null);
+      if (access !== "in") clean(said, access);
+      // A sentence, when anything is said.
+      expect(said === "" || said.endsWith("."), access).toBe(true);
+    }
+    expect(new Set(BROKER_ACCESS.map((access) => brokerAccessSay(access, null))).size).toBe(BROKER_ACCESS.length);
+  });
+
+  it("writes the message that carries a broker their invitation", () => {
+    const url = "https://masarfin.com/b/start/Hpe--8WTC0J-Leh1VpJpMDZNy7rZv4Bx";
+    const home = "https://masarfin.com/b";
+    const invite = brokerInvite("أبو فهد", url, home);
+    expect(invite.split("\n")).toEqual([
+      "مرحباً أبو فهد، هذه دعوتك إلى مسار لرفع معاملاتك ومتابعتها.",
+      "اختر كلمة مرورك من هنا:",
+      url,
+      "الدعوة لك وحدك، وتعمل مرة واحدة خلال أسبوع.",
+      "بعدها تدخل برقم جوالك وكلمة مرورك من:",
+      home,
+    ]);
+    // Each address stands on a line of its own, so a tap opens it whole.
     expect(invite).toContain(`\n${url}\n`);
+    expect(invite.endsWith(`\n${home}`)).toBe(true);
+    // It carries no password: there is none until the broker chooses it.
     expect(invite).not.toMatch(emoji);
   });
 
@@ -175,7 +242,10 @@ describe("what the office reads about its brokers", () => {
   });
 
   it("has a word for every refusal of a change to a broker", () => {
-    expect([...BROKERS_ERROR_CODES].sort()).toEqual(["BAD_PHONE", "BROKER_KNOWN", "INVALID_INPUT", "NOT_FOUND"]);
+    expect([...BROKERS_ERROR_CODES].sort()).toEqual(["BAD_PHONE", "BROKER_KNOWN", "INVALID_INPUT", "NOT_FOUND", "PHONE_TAKEN"]);
+    expect(new Set(BROKERS_ERROR_CODES.map(brokersError)).size).toBe(BROKERS_ERROR_CODES.length);
+    // The office is told what the mobile is for, since a broker cannot be added without one.
+    expect(brokersError("BAD_PHONE")).toContain("05");
     for (const code of BROKERS_ERROR_CODES) {
       clean(brokersError(code), code);
       expect(brokersError(code), code).not.toBe(brokersError("anything"));

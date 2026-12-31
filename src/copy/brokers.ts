@@ -1,9 +1,10 @@
 /** Wording of the brokers: what a broker reads on their own page, and what the office reads about its brokers. */
-import type { BrokerStanding } from "@/domain/brokers";
+import type { BrokerAccess, BrokerStanding } from "@/domain/brokers";
+import { accountError, signInError } from "./auth";
 import { contactError } from "./clients";
 import { paperError } from "./documents";
 import { openCount, requestsCount } from "./follow";
-import { counted, ltr, type CountForms } from "./format";
+import { counted, dayLong, ltr, type CountForms } from "./format";
 import { agoText } from "./messages";
 
 /** Where a request stands, as its broker reads it. It says who the next move is with, and nothing the office wrote for itself. */
@@ -57,7 +58,6 @@ const BROKER_ERROR: Record<string, string> = {
   INVALID_INPUT: "اكتب اسم العميل أو عنوان المعاملة.",
   NOTE_EMPTY: "اكتب رسالتك أولاً.",
   NOT_FOUND: "هذه المعاملة لم تعد متاحة. ارجع إلى معاملاتك.",
-  LINK_CLOSED: "هذا الرابط متوقف. اطلب رابطاً جديداً من المكتب.",
   DEMO: "هذه نسخة تجريبية: لا تُحفظ فيها ملفات.",
 };
 export const BROKER_ERROR_CODES = Object.keys(BROKER_ERROR);
@@ -67,6 +67,25 @@ export function brokerError(code: string): string {
   if (Object.hasOwn(BROKER_ERROR, code)) return BROKER_ERROR[code]!;
   if (code.startsWith("FILE_") || code === "NO_FILE" || code === "UNREADABLE") return paperError(code);
   return code === "BAD_PHONE" ? contactError(code) : "تعذر الإرسال. حاول مرة أخرى.";
+}
+
+const DOOR_ERROR: Record<string, string> = {
+  BAD_CREDENTIALS: "رقم الجوال أو كلمة المرور غير صحيحة.",
+  INVITE_CLOSED: "هذه الدعوة لم تعد تعمل. اطلب دعوة جديدة من المكتب.",
+  DEMO: "هذه نسخة تجريبية: لا حساب فيها لتغييره.",
+};
+export const BROKER_DOOR_ERROR_CODES = Object.keys(DOOR_ERROR);
+
+/**
+ * Why a broker was not let in, or why a password they typed was not kept. One sentence covers a
+ * wrong password and a number that has no account. A lock and a password's own rules are said as
+ * they are to the office's people.
+ */
+export function brokerDoorError(code: string, doing: "enter" | "save" = "enter"): string {
+  if (Object.hasOwn(DOOR_ERROR, code)) return DOOR_ERROR[code]!;
+  if (code === "LOCKED" || code === "TOO_MANY") return signInError(code);
+  if (code === "WRONG_PASSWORD" || code === "PASSWORD_SHORT" || code === "PASSWORD_LONG") return accountError(code);
+  return doing === "enter" ? "تعذر الدخول. حاول مرة أخرى." : "تعذر الحفظ. حاول مرة أخرى.";
 }
 
 const BROKERS: CountForms = { one: "وسيط واحد", two: "وسيطان", few: "وسطاء", many: "وسيطاً" };
@@ -93,11 +112,36 @@ export function brokerLoad(open: number, total: number): string {
 /** A broker's word is the last one on some of their requests: the office owes them an answer. */
 export const brokerWaits = (requests: number): string => (requests === 1 ? "ينتظر ردك" : `ينتظر ردك في ${ltr(requests)}`);
 
-/** When a broker last opened their page. */
-export const brokerSeen = (lastViewAt: Date | null, now: Date): string => (lastViewAt ? `فتح صفحته ${agoText(lastViewAt, now)}` : "لم يفتح صفحته بعد");
+/** Whether a broker has come in, and when they last opened their page. */
+export function brokerSeen(access: BrokerAccess, lastSeenAt: Date | null, now: Date): string {
+  if (access === "invited") return "بانتظار دخوله";
+  if (access === "lapsed") return "انتهت دعوته";
+  return lastSeenAt ? `فتح صفحته ${agoText(lastSeenAt, now)}` : "لم يفتح صفحته بعد";
+}
 
-/** The message that carries a broker their link, ready to send from the office's own WhatsApp. */
-export const brokerInvite = (name: string, url: string): string => `مرحباً ${name}، هذه صفحتك في مسار لرفع المعاملات ومتابعتها:\n${url}\nالرابط خاص بك، فلا تشاركه مع أحد.`;
+/** Where a broker stands with their account, in a sentence the manager acts on. Nothing is said about one that simply works. */
+export function brokerAccessSay(access: BrokerAccess, inviteUntil: Date | null): string {
+  switch (access) {
+    case "invited":
+      return inviteUntil ? `دعوته جاهزة، وتنتظره حتى ${dayLong(inviteUntil)}.` : "دعوته جاهزة.";
+    case "lapsed":
+      return "انتهت دعوته قبل أن يختار كلمة مروره.";
+    case "locked":
+      return "حسابه مقفل ربع ساعة بعد محاولات خاطئة. إن نسي كلمة مروره فجهّز له دعوة جديدة.";
+    case "stopped":
+      return "حسابه موقوف. معاملاته باقية عندك كما هي.";
+    case "in":
+      return "";
+  }
+}
+
+/**
+ * The message that carries a broker their invitation, ready to send from the office's own WhatsApp.
+ * It says what the address is for, that it is theirs alone and works once, and where they come back
+ * to afterwards.
+ */
+export const brokerInvite = (name: string, url: string, home: string): string =>
+  `مرحباً ${name}، هذه دعوتك إلى مسار لرفع معاملاتك ومتابعتها.\nاختر كلمة مرورك من هنا:\n${url}\nالدعوة لك وحدك، وتعمل مرة واحدة خلال أسبوع.\nبعدها تدخل برقم جوالك وكلمة مرورك من:\n${home}`;
 
 /** The files written as coming through a broker that are not tied to them yet. */
 export function looseText(names: string[]): string {
@@ -109,7 +153,8 @@ export function looseText(names: string[]): string {
 const OFFICE_ERROR: Record<string, string> = {
   BROKER_KNOWN: "عندك وسيط بهذا الاسم. ميّزه باسم آخر.",
   INVALID_INPUT: "اكتب اسم الوسيط.",
-  BAD_PHONE: "رقم الجوال غير صحيح. اكتبه بعشرة أرقام تبدأ بـ 05.",
+  BAD_PHONE: "اكتب جواله بعشرة أرقام تبدأ بـ 05. به يدخل إلى حسابه.",
+  PHONE_TAKEN: "هذا الجوال لوسيط آخر عندك.",
   NOT_FOUND: "هذا الوسيط لم يعد موجوداً. حدّث الصفحة.",
 };
 export const BROKERS_ERROR_CODES = Object.keys(OFFICE_ERROR);

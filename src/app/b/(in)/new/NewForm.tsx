@@ -16,8 +16,8 @@ function noSubmit(event: KeyboardEvent<HTMLInputElement>): void {
 }
 
 /** A request as a broker knows it when it reaches them: who, what they ask, and whatever else is known. */
-export function NewForm({ token }: { token: string }) {
-  const [answer, send] = useActionState<BrokerAnswer, FormData>(submitRequest.bind(null, token), {});
+export function NewForm() {
+  const [answer, send] = useActionState<BrokerAnswer, FormData>(submitRequest, {});
   const [name, setName] = useState("");
   const [said, setSaid] = useState("");
   const [kind, setKind] = useState<FollowKind | null>(null);

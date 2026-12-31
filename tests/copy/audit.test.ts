@@ -44,6 +44,21 @@ describe("the detail beside an event", () => {
     expect(auditDetail("login_code_sent", { channel: "whatsapp", failed: "131026" })).toBe("لم يُرسل");
   });
 
+  it("says which door it was when a broker came in, left, or was turned back", () => {
+    expect(auditDetail("login", { method: "password", door: "broker" })).toBe("بكلمة المرور، من باب الوسطاء");
+    expect(auditDetail("login", { method: "invite", door: "broker" })).toBe("من دعوته، من باب الوسطاء");
+    expect(auditDetail("logout", { door: "broker" })).toBe("من باب الوسطاء");
+    expect(auditDetail("logout", {})).toBe("");
+    expect(auditDetail("login_failed", { method: "password", door: "broker" })).toBe("بكلمة المرور، من باب الوسطاء");
+    expect(auditDetail("login_failed", { method: "password", inactive: true, door: "broker" })).toBe("بكلمة المرور، الحساب موقوف، من باب الوسطاء");
+    expect(auditDetail("login_failed", { method: "password", unset: true, door: "broker" })).toBe("بكلمة المرور، لم يختر كلمة مروره بعد، من باب الوسطاء");
+    expect(auditDetail("login_failed", { method: "password_change", door: "broker" })).toBe("عند تغيير كلمة المرور، من باب الوسطاء");
+    // A number nobody has is not kept, so there is nothing to say of it but the door.
+    expect(auditDetail("login_failed", { door: "broker" })).toBe("من باب الوسطاء");
+    // Only the brokers' door is named: the office's own needs no word.
+    expect(auditDetail("login", { method: "password", door: "office" })).toBe("بكلمة المرور");
+  });
+
   it("says what changed on an account without saying a phone", () => {
     expect(auditDetail("user.create", { role: "analyst" })).toBe("محلل ائتماني");
     expect(auditDetail("user.update", { changed: ["role"], role: { from: "officer", to: "analyst" } })).toBe("من مسؤول علاقة إلى محلل ائتماني");
@@ -108,7 +123,7 @@ describe("the detail beside an event", () => {
 
   it("says where a follow-up left a request, who took it, and never what was said", () => {
     expect(auditDetail("client.follow", { to: "new", opened: true })).toBe("معاملة جديدة");
-    expect(auditDetail("client.follow", { to: "new", opened: true, broker: 3, via: "broker" })).toBe("معاملة جديدة، رفعها الوسيط من رابطه");
+    expect(auditDetail("client.follow", { to: "new", opened: true, broker: 3, via: "broker" })).toBe("معاملة جديدة، رفعها الوسيط من حسابه");
     expect(auditDetail("client.follow", { from: "new", to: "waiting_docs", event: "asked_docs" })).toBe("إلى بانتظار مستندات");
     expect(auditDetail("client.follow", { from: "new", to: "studying", took: true, toBroker: true })).toBe("إلى قيد الدراسة، واستلمها، مع كلمة للوسيط");
     expect(auditDetail("client.follow", { from: "studying", to: "lost", took: true })).toBe("إلى لم تنجح، واستلمها");
@@ -127,11 +142,19 @@ describe("the detail beside an event", () => {
     expect(auditDetail("client.broker", { from: null, to: 2 })).toBe("");
     expect(auditDetail("client.broker_said", { broker: 2 })).toBe("");
     expect(auditDetail("broker.create", {})).toBe("");
-    expect(auditDetail("broker.link", {})).toBe("");
-    expect(auditDetail("broker.update", { changed: ["name", "phone"] })).toBe("الاسم، الجوال");
-    expect(auditDetail("broker.update", { changed: ["active"], active: false })).toBe("أُوقف رابطه");
-    expect(auditDetail("broker.update", { changed: ["active"], active: true })).toBe("عاد رابطه يعمل");
-    expect(auditDetail("broker.update", { changed: ["phone"], phone: "966500000041" })).toBe("الجوال");
+    expect(auditDetail("broker.update", { changed: ["name"] })).toBe("الاسم");
+    expect(auditDetail("broker.update", { changed: ["active"], active: false })).toBe("أُوقف حسابه");
+    expect(auditDetail("broker.update", { changed: ["active"], active: true })).toBe("عاد حسابه يعمل");
+    // A new mobile starts the broker over, and the line says so without the number.
+    expect(auditDetail("broker.update", { changed: ["phone"], invited: true, phone: "966500000041" })).toBe("الجوال، وجُهزت له دعوة جديدة");
+    expect(auditDetail("broker.update", { changed: ["name", "phone"], invited: true })).toBe("الاسم، الجوال، وجُهزت له دعوة جديدة");
+    expect(auditDetail("broker.update", { changed: ["phone", "active"], active: false, invited: true })).toBe("الجوال، وجُهزت له دعوة جديدة، أُوقف حسابه");
+    // An invitation, and whether a password stopped with it. The invitation itself is never in the log.
+    expect(auditDetail("broker.invite", { reset: false })).toBe("");
+    expect(auditDetail("broker.invite", { reset: true })).toBe("توقفت كلمة مروره السابقة");
+    expect(auditDetail("broker.password", { via: "invite", door: "broker" })).toBe("اختارها من دعوته");
+    expect(auditDetail("broker.password", { via: "change", door: "broker" })).toBe("غيّرها بنفسه");
+    expect(auditDetail("broker.password", {})).toBe("");
   });
 
   it("says what was written down from a paper, and what the file took from one", () => {

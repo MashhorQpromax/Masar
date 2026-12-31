@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { rowId } from "@/domain/shared/ids";
 import { requireInApp } from "@/server/auth/actor";
-import { createBroker, renewBrokerLink, tieLooseFiles, updateBroker } from "@/server/brokers/service";
+import { createBroker, inviteBroker, tieLooseFiles, updateBroker } from "@/server/brokers/service";
 import { getDb } from "@/server/db/client";
 import { linkSecret } from "@/server/messages/request";
 import { DomainError } from "@/server/shared/errors";
@@ -38,7 +38,7 @@ function refresh(): void {
 /** A broker's number as a form hands it back. */
 const idOf = (value: unknown): number | null => (typeof value === "number" ? rowId(value) : null);
 
-/** Adds a broker and opens their link, then shows it ready to be sent to them. */
+/** Adds a broker with an invitation waiting, then shows it ready to be sent to them. */
 export async function addBroker(_before: BrokersAnswer, form: FormData): Promise<BrokersAnswer> {
   const actor = await requireInApp("broker.manage");
   const made: { id: number | null } = { id: null };
@@ -51,40 +51,40 @@ export async function addBroker(_before: BrokersAnswer, form: FormData): Promise
   return answer;
 }
 
-/** Changes a broker's name or mobile. */
+/** Changes a broker's name or mobile. A new mobile starts them over from a fresh invitation. */
 export async function editBroker(brokerId: number, _before: BrokersAnswer, form: FormData): Promise<BrokersAnswer> {
   const actor = await requireInApp("broker.manage");
   const id = idOf(brokerId);
   if (id == null) return { error: "NOT_FOUND" };
   return attempt(async () => {
-    await updateBroker(await getDb(), { brokerId: id, change: { name: field(form, "name"), phone: field(form, "phone") }, actor });
+    await updateBroker(await getDb(), { brokerId: id, change: { name: field(form, "name"), phone: field(form, "phone") }, actor, secret: linkSecret() });
     refresh();
   });
 }
 
-/** Stops a broker, which shuts their link at once, or lets them in again by the same link. */
+/** Stops a broker, which signs them out everywhere at once, or lets them in again with the password they had. */
 export async function switchBroker(brokerId: number, active: boolean): Promise<BrokersAnswer> {
   const actor = await requireInApp("broker.manage");
   const id = idOf(brokerId);
   if (id == null) return { error: "NOT_FOUND" };
   return attempt(async () => {
-    await updateBroker(await getDb(), { brokerId: id, change: { active: active === true }, actor });
+    await updateBroker(await getDb(), { brokerId: id, change: { active: active === true }, actor, secret: linkSecret() });
     refresh();
   });
 }
 
-/** Gives a broker a new link. The one they had opens nothing from this moment. */
-export async function renewLink(brokerId: number): Promise<BrokersAnswer> {
+/** Makes a broker a new invitation. A password they had stops with it, and their devices are signed out. */
+export async function inviteAgain(brokerId: number): Promise<BrokersAnswer> {
   const actor = await requireInApp("broker.manage");
   const id = idOf(brokerId);
   if (id == null) return { error: "NOT_FOUND" };
   return attempt(async () => {
-    await renewBrokerLink(await getDb(), { brokerId: id, actor, secret: linkSecret() });
+    await inviteBroker(await getDb(), { brokerId: id, actor, secret: linkSecret() });
     refresh();
   });
 }
 
-/** Ties to a broker the requests written under their name before they had a link. */
+/** Ties to a broker the requests written under their name before they had an account. */
 export async function tieLoose(brokerId: number): Promise<BrokersAnswer> {
   const actor = await requireInApp("broker.manage");
   const id = idOf(brokerId);

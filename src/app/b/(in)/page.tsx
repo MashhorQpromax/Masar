@@ -1,23 +1,23 @@
 import Link from "next/link";
 import { brokerHeadline, brokerLede } from "@/copy/brokers";
-import { brokerPath, brokersMove, standingEnded } from "@/domain/brokers";
-import { brokerRequests, openBroker } from "@/server/brokers/portal";
+import { BROKER_NEW, brokerRequestPath, brokersMove, standingEnded } from "@/domain/brokers";
+import { brokerSeen } from "@/server/brokers/access";
+import { requireBroker } from "@/server/brokers/gate";
+import { brokerRequests } from "@/server/brokers/portal";
 import { getDb } from "@/server/db/client";
 import { PlusIcon } from "@/ui/icons";
-import { PaperRoad } from "./art";
-import { BrokerCard } from "./parts";
+import { PaperRoad } from "../art";
+import { BrokerCard } from "../parts";
 
 /** A broker's requests: what waits on them first, what is moving next, and what ended last. */
-export default async function BrokerHome({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = await params;
+export default async function BrokerHome() {
+  const broker = await requireBroker();
   const db = await getDb();
-  // Nobody is signed in: the link is looked up here, and everything below is read for the broker it opens.
-  const broker = await openBroker(db, { token, count: true });
-  if (!broker) return null;
+  // Everything below is read for the broker who is signed in. Opening the list is what the office sees as a visit.
+  await brokerSeen(db, broker);
   const rows = await brokerRequests(db, broker);
   const open = rows.filter((row) => !standingEnded(row.standing));
   const ended = rows.filter((row) => standingEnded(row.standing));
-  const home = brokerPath(token);
 
   return (
     <>
@@ -37,7 +37,7 @@ export default async function BrokerHome({ params }: { params: Promise<{ token: 
       {open.length > 0 && (
         <ul className="fa-list">
           {open.map((row, index) => (
-            <BrokerCard key={row.id} row={row} href={`${home}/r/${row.id}`} index={index} />
+            <BrokerCard key={row.id} row={row} href={brokerRequestPath(row.id)} index={index} />
           ))}
         </ul>
       )}
@@ -50,13 +50,13 @@ export default async function BrokerHome({ params }: { params: Promise<{ token: 
           </h2>
           <ul className="fa-list">
             {ended.map((row, index) => (
-              <BrokerCard key={row.id} row={row} href={`${home}/r/${row.id}`} index={index} />
+              <BrokerCard key={row.id} row={row} href={brokerRequestPath(row.id)} index={index} />
             ))}
           </ul>
         </section>
       )}
 
-      <Link className="fa-add" href={`${home}/new`}>
+      <Link className="fa-add" href={BROKER_NEW}>
         <PlusIcon size={22} />
         ارفع معاملة
       </Link>

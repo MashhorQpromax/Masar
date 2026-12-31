@@ -117,7 +117,7 @@ describe("taking a request", () => {
   });
 
   it("happens with a word to its broker alone, and with closing it", async () => {
-    const through = await createBroker(c.db, { name: "وسيط الاستلام", actor: as("عبدالله"), secret: "a-secret-for-tests-only", now });
+    const through = await createBroker(c.db, { name: "وسيط الاستلام", phone: "0500000091", actor: as("عبدالله"), secret: "a-secret-for-tests-only", now });
     const sent = (await brokerSubmit(c.db, { broker: { id: through.id, name: "وسيط الاستلام" }, input: { name: "رفعها الوسيط", phone: null, city: null, kind: null, amount: null, said: "يطلب تمويلاً." }, now })).clientId;
     expect((await row(sent)).ownerId).toBeNull();
     await logFollow(c.db, { clientId: sent, input: step({ toBroker: "استلمناها وسنبدأ." }), actor: as("هيفاء"), now: later(1) });
@@ -309,7 +309,7 @@ describe("what a person kept to their own requests is shown", () => {
 
 describe("a closed request its broker wrote on again", () => {
   it("is shown to the person it is with, and to those who see every request, and to nobody else", async () => {
-    const made = await createBroker(c.db, { name: "وسيط يسأل من جديد", phone: null, actor: as("عبدالله"), secret: "a-secret-for-tests-only", now });
+    const made = await createBroker(c.db, { name: "وسيط يسأل من جديد", phone: "0500000092", actor: as("عبدالله"), secret: "a-secret-for-tests-only", now });
     const broker = { id: made.id, name: "وسيط يسأل من جديد" };
     const one = (await brokerSubmit(c.db, { broker, input: { name: "عميل يعود", phone: null, city: null, kind: null, amount: null, said: "يطلب تمويلاً." }, now })).clientId;
     // Closing a request nobody took makes it the closer's own.

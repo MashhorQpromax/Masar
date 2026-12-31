@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
  * ask, or asks the wrong keeper, fails here before anyone walks through it.
  *
  * Three sides, three keepers:
- *   the office          `requireActor`  a signed-in person of the office; a clerk is turned back
- *   the follow-up app   `requireInApp`  the same people, and the clerk kept to that app
- *   a broker's page     the link        nobody is signed in; the link is looked up every time
+ *   the office          `requireActor`   a signed-in person of the office; a clerk is turned back
+ *   the follow-up app   `requireInApp`   the same people, and the clerk kept to that app
+ *   a broker's side     `requireBroker`  a signed-in broker, by a session no door of the office reads
  */
 
 const root = join(process.cwd(), "src/app");
@@ -34,6 +34,12 @@ const under = (folder: string): Source[] => all.filter((file) => file.path.start
 const isDoor = (file: Source): boolean => /(^|\/)(page|layout)\.tsx$|(^|\/)route\.tsx?$|(^|\/)actions\.ts$/.test(file.path);
 const calls = (text: string, name: string): boolean => new RegExp(`\\b${name}\\(`).test(text);
 const paths = (files: Source[]): string[] => files.map((file) => file.path).sort();
+
+/** The names a set of files takes from one module of the server, whatever the file. */
+const taken = (files: Source[], module: string): string[] =>
+  [...new Set(files.flatMap((file) => [...file.text.matchAll(new RegExp(`import (?:type )?\\{([^}]+)\\} from "${module}"`, "g"))].flatMap((match) => match[1]!.split(",").map((name) => name.trim().replace(/^type /, "")))))].sort();
+/** The modules of the server a set of files reaches. */
+const reachedBy = (files: Source[]): string[] => [...new Set(files.flatMap((file) => [...file.text.matchAll(/from "(@\/server\/[^"]+)"/g)].map((match) => match[1]!)))].sort();
 
 /** The functions a file exports, each with the text of its own body. */
 function exported(text: string): { name: string; body: string }[] {
@@ -113,7 +119,7 @@ describe("the follow-up app", () => {
       addBroker: "broker.manage",
       editBroker: "broker.manage",
       switchBroker: "broker.manage",
-      renewLink: "broker.manage",
+      inviteAgain: "broker.manage",
       tieLoose: "broker.manage",
     });
   });
@@ -146,49 +152,104 @@ describe("the follow-up app", () => {
     expect(text("app/brokers/page.tsx")).toMatch(/await requireInApp\("broker\.manage"\)/);
     expect(text("app/new/page.tsx")).toMatch(/await requireInApp\("follow\.work"\)/);
     expect(text("app/files/[id]/route.ts")).toMatch(/await requireInApp\("follow\.work"\)/);
-    // The links to brokers are read only where the manager's right was asked.
-    expect(paths(app.filter((file) => /\b(listBrokers|linkSecret|brokerToken)\b/.test(file.text)))).toEqual(["app/brokers/actions.ts", "app/brokers/page.tsx"]);
+    // Brokers' invitations are made and read only where the manager's right was asked.
+    expect(paths(app.filter((file) => /\b(listBrokers|linkSecret|inviteBroker|inviteToken|createBroker|updateBroker)\b/.test(file.text)))).toEqual(["app/brokers/actions.ts", "app/brokers/page.tsx"]);
+    // And nothing of the office's app touches a broker's door: their password and their sessions are theirs.
+    expect(paths(app.filter((file) => /@\/server\/brokers\/(access|gate)/.test(file.text)))).toEqual([]);
   });
 });
 
-describe("a broker's page", () => {
+describe("a broker's side", () => {
   const side = under("b");
+  const inside = under("b/(in)");
+  const door = under("b/(door)");
 
-  it("has no one signed in, and looks the link up at every door", () => {
+  it("is the brokers' own: nothing of it asks the office's keepers or reads a session of the office", () => {
     expect(paths(side.filter((file) => calls(file.text, "requireActor") || calls(file.text, "requireInApp") || calls(file.text, "currentSession") || calls(file.text, "followScope")))).toEqual([]);
-    const pages = side.filter((file) => /(^|\/)(page|layout)\.tsx$/.test(file.path));
-    expect(pages.length).toBeGreaterThanOrEqual(4);
-    for (const page of pages) {
-      expect(calls(page.text, "brokerOf") || calls(page.text, "openBroker"), page.path).toBe(true);
-      // A link that opens no one shows nothing of anyone's.
-      if (/page\.tsx$/.test(page.path)) expect(page.text, page.path).toMatch(/if \(!(broker|\(await brokerOf\(token\)\))\) return null;/);
+    // Every door of it is behind the sign-in or at it: the roof and the manifest are the only others.
+    expect(paths(side.filter(isDoor).filter((file) => !inside.includes(file) && !door.includes(file)))).toEqual(["b/app.webmanifest/route.ts", "b/layout.tsx"]);
+  });
+
+  it("asks who is signed in at every page behind the door, before anything is read", () => {
+    const doors = inside.filter(isDoor);
+    expect(paths(doors)).toEqual(["b/(in)/actions.ts", "b/(in)/layout.tsx", "b/(in)/me/page.tsx", "b/(in)/new/page.tsx", "b/(in)/page.tsx", "b/(in)/r/[id]/page.tsx"]);
+    expect(paths(doors.filter((file) => !calls(file.text, "requireBroker")))).toEqual([]);
+    for (const page of doors.filter((file) => /(page|layout)\.tsx$/.test(file.path))) {
+      const [shown] = exported(page.text).filter((one) => /^export default/.test(one.body));
+      expect(shown, page.path).toBeDefined();
+      const asked = shown!.body.indexOf("await requireBroker()");
+      expect(asked, page.path).toBeGreaterThan(0);
+      // The database is opened only once the keeper has answered.
+      const opened = shown!.body.indexOf("getDb()");
+      if (opened >= 0) expect(asked, page.path).toBeLessThan(opened);
     }
-    // The one route under it reads nothing: it says the address back, when the address has the shape of a link.
-    expect(paths(side.filter((file) => /route\.tsx?$/.test(file.path)))).toEqual(["b/[token]/app.webmanifest/route.ts"]);
-    const manifest = side.find((file) => file.path === "b/[token]/app.webmanifest/route.ts")!.text;
-    expect(manifest).toMatch(/if \(!BROKER_TOKEN\.test\(token\)\) return new Response\(null, \{ status: 404 \}\)/);
-    expect(manifest).not.toMatch(/getDb|@\/server/);
+    // No page behind the door settles for the softer question that sends nobody away.
+    expect(paths(inside.filter((file) => calls(file.text, "currentBroker")))).toEqual([]);
   });
 
-  it("sends everything through the link, looked up again each time", () => {
-    const actions = side.find((file) => file.path === "b/[token]/actions.ts")!.text;
+  it("asks at every action, each time it is sent", () => {
+    const actions = inside.find((file) => file.path === "b/(in)/actions.ts")!.text;
     const sent = exported(actions);
-    expect(sent.map((action) => action.name)).toEqual(["submitRequest", "sayToOffice", "sendFile"]);
-    for (const action of sent) expect(calls(action.body, "fromLink"), action.name).toBe(true);
-    // The link is checked before the database is opened, and a link that opens no one sends nothing.
-    const gate = actions.slice(actions.indexOf("async function fromLink"), actions.indexOf("const idOf"));
-    expect(gate.indexOf("BROKER_TOKEN.test(token)")).toBeGreaterThan(0);
-    expect(gate.indexOf("BROKER_TOKEN.test(token)")).toBeLessThan(gate.indexOf("getDb()"));
-    expect(gate).toMatch(/const broker = await openBroker\(db, \{ token \}\);\s+if \(!broker\) return \{ error: "LINK_CLOSED" \};/);
-    expect(gate.indexOf("if (!broker)")).toBeLessThan(gate.indexOf("await run("));
+    expect(sent.map((action) => action.name)).toEqual(["submitRequest", "sayToOffice", "sendFile", "changePassword", "leave"]);
+    // An action asks by itself, or through the helper of its file, which asks before it opens the database or runs anything.
+    const gate = actions.slice(actions.indexOf("async function asBroker"), actions.indexOf("const idOf"));
+    const asked = gate.indexOf("await requireBroker()");
+    expect(asked).toBeGreaterThan(0);
+    expect(asked).toBeLessThan(gate.indexOf("getDb()"));
+    expect(asked).toBeLessThan(gate.indexOf("await run("));
+    for (const action of sent) expect(calls(action.body, "requireBroker") || calls(action.body, "asBroker"), action.name).toBe(true);
+    // One that asks by itself asks first: before the kind of build, the form, the cookie or the database is looked at.
+    for (const action of sent.filter((one) => calls(one.body, "requireBroker"))) {
+      const first = action.body.indexOf("await requireBroker()");
+      for (const next of ["dataMode()", "getDb()", "formData.get(", "safeParse(", "brokerSessionToken()"]) {
+        const at = action.body.indexOf(next);
+        if (at >= 0) expect(first, `${action.name} ${next}`).toBeLessThan(at);
+      }
+    }
   });
 
-  it("reaches only the services that keep a broker to their own requests", () => {
-    const reached = new Set(side.flatMap((file) => [...file.text.matchAll(/from "(@\/server\/[^"]+)"/g)].map((match) => match[1]!)));
-    // The portal and its gate take the broker a link opened. Nothing here lists brokers, reads a client's file, or opens a paper.
-    expect([...reached].sort()).toEqual(["@/server/auth/request", "@/server/brokers/gate", "@/server/brokers/portal", "@/server/db/client", "@/server/shared/errors"]);
-    const fromRequest = side.flatMap((file) => [...file.text.matchAll(/import \{([^}]+)\} from "@\/server\/auth\/request"/g)].map((match) => match[1]!.trim()));
-    expect(fromRequest).toEqual(["requestOrigin"]);
+  it("keeps the door open to a visitor with no session, and reads nothing there but who an invitation is for", () => {
+    expect(paths(door.filter(isDoor))).toEqual(["b/(door)/actions.ts", "b/(door)/layout.tsx", "b/(door)/login/page.tsx", "b/(door)/start/[token]/page.tsx"]);
+    // The keeper sends a visitor with no session to the door, so the door itself must not ask it.
+    expect(paths(door.filter((file) => calls(file.text, "requireBroker")))).toEqual([]);
+    expect(reachedBy(door)).toEqual(["@/server/auth/request", "@/server/brokers/access", "@/server/brokers/gate", "@/server/db/client"]);
+    expect(taken(door, "@/server/brokers/access")).toEqual(["acceptInvite", "readInvite", "signInBroker"]);
+    expect(taken(door, "@/server/brokers/gate")).toEqual(["currentBroker", "keepBrokerSession"]);
+    const sent = exported(door.find((file) => file.path === "b/(door)/actions.ts")!.text);
+    expect(sent.map((action) => action.name)).toEqual(["enter", "choosePassword"]);
+    // Both check what was typed before it reaches a service, and hand the session over only when one was opened.
+    for (const action of sent) {
+      expect(action.body, action.name).toMatch(/\.safeParse\(/);
+      expect(action.body.indexOf('if (result.status === "refused") return'), action.name).toBeGreaterThan(0);
+      expect(action.body.indexOf('if (result.status === "refused") return'), action.name).toBeLessThan(action.body.indexOf("await keepBrokerSession(result.session)"));
+    }
+  });
+
+  it("hands an invitation's address to no other site", () => {
+    const page = door.find((file) => file.path === "b/(door)/start/[token]/page.tsx")!.text;
+    expect(page).toMatch(/referrer: "no-referrer"/);
+    expect(readFileSync(join(process.cwd(), "next.config.ts"), "utf8")).toMatch(/source: "\/b\/start\/:token\*", headers: \[\{ key: "Referrer-Policy", value: "no-referrer" \}\]/);
+    // An invitation that opens no one shows one sentence, and the form is never built for it.
+    expect(page.indexOf("if (!invited)")).toBeGreaterThan(0);
+    expect(page.indexOf("if (!invited)")).toBeLessThan(page.indexOf("<StartForm"));
+  });
+
+  it("has a roof and a manifest that read nothing", () => {
+    const text = (path: string) => side.find((file) => file.path === path)!.text;
+    expect(paths(side.filter((file) => /route\.tsx?$/.test(file.path)))).toEqual(["b/app.webmanifest/route.ts"]);
+    for (const path of ["b/layout.tsx", "b/app.webmanifest/route.ts"]) expect(text(path), path).not.toMatch(/getDb|@\/server|cookies\(|params/);
+    // The same manifest for everyone: it carries no address that is anyone's.
+    expect(text("b/app.webmanifest/route.ts")).toMatch(/start_url: "\/b",/);
+  });
+
+  it("reaches only the services that keep a broker to their own requests and their own account", () => {
+    // The portal takes the broker the keeper answered with. Nothing here lists brokers, makes an invitation, reads a client's file, or opens a paper.
+    expect(reachedBy(inside)).toEqual(["@/server/auth/request", "@/server/brokers/access", "@/server/brokers/gate", "@/server/brokers/portal", "@/server/db/client", "@/server/shared/errors"]);
+    // Behind the door a broker reaches what is their own of the account: its mobile, its password, and the way out.
+    expect(taken(inside, "@/server/brokers/access")).toEqual(["brokerAccount", "brokerSeen", "changeBrokerPassword", "signOutBroker"]);
+    expect(taken(inside, "@/server/brokers/gate")).toEqual(["brokerSessionToken", "dropBrokerSession", "requireBroker"]);
+    expect(taken(side, "@/server/auth/request")).toEqual(["requestOrigin"]);
+    expect(reachedBy(side).filter((module) => !/^@\/server\/(brokers\/(access|gate|portal)|auth\/request|db\/client|shared\/errors)$/.test(module))).toEqual([]);
   });
 
   it("shows no file's contents: nothing under it links to a kept file", () => {
@@ -196,8 +257,33 @@ describe("a broker's page", () => {
   });
 });
 
-describe("the services a broker's link reaches", () => {
+describe("the services a broker's account reaches", () => {
   const portal = readFileSync(join(process.cwd(), "src/server/brokers/portal.ts"), "utf8");
+  const serverRoot = join(process.cwd(), "src/server");
+  const server: Source[] = sources(serverRoot).map((path) => ({ path: path.slice(serverRoot.length + 1), text: readFileSync(path, "utf8") }));
+
+  it("keep the two doors apart: each reads its own sessions and its own cookie, and neither the other's", () => {
+    // A broker's sessions are touched by the brokers' door, and by the office's service only to end them.
+    expect(paths(server.filter((file) => /\bbrokerSessions\b/.test(file.text)))).toEqual(["brokers/access.ts", "brokers/service.ts", "db/schema/brokers.ts"]);
+    const service = server.find((file) => file.path === "brokers/service.ts")!.text;
+    expect([...service.matchAll(/\b(\w+)\(brokerSessions\)/g)].map((match) => match[1])).toEqual(["delete", "delete"]);
+    // The brokers' cookie is named in one place and read by their gate alone.
+    expect(paths(server.filter((file) => /\bBROKER_COOKIE\b/.test(file.text)))).toEqual(["auth/request.ts", "brokers/gate.ts"]);
+    const gate = server.find((file) => file.path === "brokers/gate.ts")!.text;
+    expect(gate).not.toMatch(/\bSESSION_COOKIE\b|\bSTEP_COOKIE\b|\breadSession\(|\bcurrentSession\(|\brequireActor\(|@\/server\/auth\/session/);
+    // And nothing of the office's sign-in knows a broker: no broker is let in by the office's door.
+    expect(paths(server.filter((file) => file.path.startsWith("auth/") && /from "\.\.\/brokers\/|\bbrokerSessions\b|import \{[^}]*\bbrokers\b[^}]*\} from "\.\.\/db\/schema"/.test(file.text)))).toEqual([]);
+  });
+
+  it("keep a broker's password where nobody of the office reads it", () => {
+    // The hash is written by the door, cleared by the office's service, and read back by the door alone.
+    const readers = server.filter((file) => /\bpasswordHash\b/.test(file.text) && /\bbrokers\b/.test(file.text) && file.path.startsWith("brokers/"));
+    expect(paths(readers)).toEqual(["brokers/access.ts", "brokers/service.ts"]);
+    const service = server.find((file) => file.path === "brokers/service.ts")!.text;
+    // The office's side never sets one: it only clears it, and says whether there is one.
+    expect(service).not.toMatch(/hashPassword|verifyPassword/);
+    expect([...service.matchAll(/passwordHash: ([^,}\n]+)/g)].map((match) => match[1]!.trim())).toEqual(["null"]);
+  });
 
   it("read a client's file only together with the broker's own number", () => {
     // Every query on the files in the portal names the broker: there is no reading a file by its number alone.

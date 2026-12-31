@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { BROKER_DAILY, BROKER_LINES, BROKER_STANDINGS, BROKER_TOKEN, brokersMove, byBrokerOrder, fromBroker, isBrokerLine, standingEnded, standingOf } from "@/domain/brokers";
+import {
+  accessOf,
+  BROKER_ACCESS,
+  BROKER_ACCOUNT,
+  BROKER_DAILY,
+  BROKER_HOME,
+  BROKER_LINES,
+  BROKER_LOGIN,
+  BROKER_NEW,
+  BROKER_SESSION_DAYS,
+  BROKER_STANDINGS,
+  brokerRequestPath,
+  brokersMove,
+  byBrokerOrder,
+  fromBroker,
+  INVITE_DAYS,
+  INVITE_TOKEN,
+  invitePath,
+  isBrokerLine,
+  standingEnded,
+  standingOf,
+} from "@/domain/brokers";
 import { FOLLOW_STATES } from "@/domain/follow";
 
 describe("what a broker is told about a request", () => {
@@ -55,13 +76,57 @@ describe("the order a broker reads their list in", () => {
   });
 });
 
-describe("a broker's link", () => {
-  it("is thirty-two letters of the kind a link carries, and nothing else is looked up", () => {
-    expect(BROKER_TOKEN.test("Hpe--8WTC0J-Leh1VpJpMDZNy7rZv4Bx")).toBe(true);
-    expect(BROKER_TOKEN.test("a".repeat(32))).toBe(true);
+describe("a broker's account", () => {
+  const now = new Date("2026-12-30T07:00:00Z");
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+  const of = (over: Partial<Parameters<typeof accessOf>[0]> = {}) => accessOf({ active: true, hasPassword: false, inviteExpiresAt: null, lockedUntil: null, ...over }, now);
+
+  it("is invited until its broker chooses a password, and lapsed when the invitation ran out first", () => {
+    expect(of({ inviteExpiresAt: at(1) })).toBe("invited");
+    // At its last moment an invitation has run out, as the door reads it.
+    expect(of({ inviteExpiresAt: now })).toBe("lapsed");
+    expect(of({ inviteExpiresAt: at(-1) })).toBe("lapsed");
+    expect(of()).toBe("lapsed");
+  });
+
+  it("is in once there is a password, and locked for as long as a lock stands", () => {
+    expect(of({ hasPassword: true })).toBe("in");
+    expect(of({ hasPassword: true, lockedUntil: at(15) })).toBe("locked");
+    expect(of({ hasPassword: true, lockedUntil: now })).toBe("in");
+    expect(of({ hasPassword: true, lockedUntil: at(-1) })).toBe("in");
+    // An invitation left on the row says nothing about one who has a password.
+    expect(of({ hasPassword: true, inviteExpiresAt: at(1) })).toBe("in");
+    // With no password there is nothing to lock.
+    expect(of({ lockedUntil: at(15), inviteExpiresAt: at(1) })).toBe("invited");
+  });
+
+  it("is stopped before anything else is said of it", () => {
+    for (const over of [{}, { hasPassword: true }, { hasPassword: true, lockedUntil: at(15) }, { inviteExpiresAt: at(1) }]) expect(of({ ...over, active: false }), JSON.stringify(over)).toBe("stopped");
+  });
+
+  it("stands in one of five ways, and no other", () => {
+    expect(BROKER_ACCESS).toEqual(["stopped", "locked", "in", "invited", "lapsed"]);
+    const met = new Set<string>();
+    for (const active of [true, false]) for (const hasPassword of [true, false]) for (const lockedUntil of [null, at(15), at(-1)]) for (const inviteExpiresAt of [null, at(1), at(-1)]) met.add(accessOf({ active, hasPassword, lockedUntil, inviteExpiresAt }, now));
+    expect([...met].sort()).toEqual([...BROKER_ACCESS].sort());
+  });
+
+  it("waits a week for its broker, and keeps them signed in a month", () => {
+    expect(INVITE_DAYS).toBe(7);
+    expect(BROKER_SESSION_DAYS).toBe(30);
+  });
+
+  it("is invited by thirty-two letters of the kind an address carries, and nothing else is looked up", () => {
+    expect(INVITE_TOKEN.test("Hpe--8WTC0J-Leh1VpJpMDZNy7rZv4Bx")).toBe(true);
+    expect(INVITE_TOKEN.test("a".repeat(32))).toBe(true);
     for (const text of ["", "a".repeat(31), "a".repeat(33), `${"a".repeat(31)}/`, `${"a".repeat(31)} `, `${"a".repeat(31)}%`, `${"a".repeat(32)}\n`, "../".repeat(10) + "ab", `${"a".repeat(31)}ي`]) {
-      expect(BROKER_TOKEN.test(text), JSON.stringify(text)).toBe(false);
+      expect(INVITE_TOKEN.test(text), JSON.stringify(text)).toBe(false);
     }
+  });
+
+  it("lives at addresses that carry no secret, but for the invitation", () => {
+    expect([BROKER_HOME, BROKER_LOGIN, BROKER_ACCOUNT, BROKER_NEW, brokerRequestPath(7)]).toEqual(["/b", "/b/login", "/b/me", "/b/new", "/b/r/7"]);
+    expect(invitePath("Hpe--8WTC0J-Leh1VpJpMDZNy7rZv4Bx")).toBe("/b/start/Hpe--8WTC0J-Leh1VpJpMDZNy7rZv4Bx");
   });
 
   it("may do only so much in a day", () => {

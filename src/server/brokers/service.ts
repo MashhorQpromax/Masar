@@ -1,29 +1,38 @@
 import "server-only";
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
-import { fromBroker } from "@/domain/brokers";
+import { accessOf, fromBroker, INVITE_DAYS, type BrokerAccess } from "@/domain/brokers";
 import { FOLLOW_OPEN } from "@/domain/follow";
 import { normalizePhone } from "@/domain/shared/phone";
 import { foldText } from "@/domain/shared/text";
 import { tokenHash } from "../auth/secret";
 import type { Db, Tx } from "../db/client";
-import { brokers, clients, notes } from "../db/schema";
+import { brokers, brokerSessions, clients, notes } from "../db/schema";
 import type { Actor } from "../shared/actor";
 import { audit } from "../shared/audit";
 import { DomainError } from "../shared/errors";
 
+const DAY = 86_400_000;
+
 /**
- * A broker's link opens their own page without an account, so the token in it is the whole key.
- * It is 192 bits derived from a random seed and the application secret, as a client's link is. The
- * database keeps the seed and the token's hash: the office can show the link again, and a copy of
- * the database opens nothing.
+ * An invitation is how a broker comes to have a password: the office sends it to their mobile, and
+ * the page it opens lets them choose one, once. Nobody of the office types or sees that password.
+ * The token is 192 bits derived from a random seed and the application secret, as a client's link
+ * is. The database keeps the seed and the token's hash: the office can show an invitation that still
+ * waits again, and a copy of the database opens nothing.
  */
-export function brokerToken(secret: string, seed: string): string {
-  return crypto.createHmac("sha256", secret).update(`broker-link:${seed}`).digest("base64url").slice(0, 32);
+export function inviteToken(secret: string, seed: string): string {
+  return crypto.createHmac("sha256", secret).update(`broker-invite:${seed}`).digest("base64url").slice(0, 32);
 }
 
 const newSeed = (): string => crypto.randomBytes(18).toString("base64url");
+
+/** A fresh invitation: what the row keeps of it, and the token that goes into the message. */
+function freshInvite(secret: string, now: Date, seed: string = newSeed()) {
+  const token = inviteToken(secret, seed);
+  return { token, kept: { inviteSeed: seed, inviteHash: tokenHash(token), inviteExpiresAt: new Date(now.getTime() + INVITE_DAYS * DAY) } };
+}
 
 const nameSchema = z
   .string()
@@ -36,10 +45,9 @@ function nameOf(value: unknown): string {
   return parsed.data;
 }
 
-/** A mobile as the system keeps one, or null when none was given. */
-function phoneOf(value: string | null | undefined): string | null {
-  const typed = value?.trim();
-  if (!typed) return null;
+/** A broker's mobile as the system keeps one. It is what they sign in with, so there is no broker without it. */
+function phoneOf(value: string | null | undefined): string {
+  const typed = value?.trim() ?? "";
   const phone = normalizePhone(typed);
   if (!phone) throw new DomainError("BAD_PHONE", typed);
   return phone;
@@ -51,36 +59,65 @@ async function nameFree(tx: Tx, name: string, exceptId: number | null): Promise<
   if (others.some((other) => other.id !== exceptId && foldText(other.name) === foldText(name))) throw new DomainError("BROKER_KNOWN", name);
 }
 
-/** Adds a broker and opens their link. The token is returned once here and can be shown again from the list. */
+/** A mobile is the name an account is signed in to by, so two brokers cannot share one. */
+async function phoneFree(tx: Tx, phone: string, exceptId: number | null): Promise<void> {
+  const [other] = await tx
+    .select({ id: brokers.id })
+    .from(brokers)
+    .where(exceptId == null ? eq(brokers.phone, phone) : and(eq(brokers.phone, phone), ne(brokers.id, exceptId)));
+  if (other) throw new DomainError("PHONE_TAKEN", `broker ${other.id}`);
+}
+
+/**
+ * Adds a broker with an invitation waiting for them. The invitation's token is returned once here
+ * and can be shown again from the list for as long as it waits.
+ */
 export async function createBroker(
   db: Db,
-  args: { name: unknown; phone?: string | null; actor: Actor; secret: string; now?: Date; /** For a build's made-up brokers only, so their links are the same on every copy. */ seed?: string },
-): Promise<{ id: number; token: string }> {
+  args: { name: unknown; phone: string | null | undefined; actor: Actor; secret: string; now?: Date; /** For a build's made-up brokers only, so their invitations are the same on every copy. */ seed?: string },
+): Promise<{ id: number; invite: string }> {
   const name = nameOf(args.name);
   const phone = phoneOf(args.phone);
   const now = args.now ?? new Date();
   return db.transaction(async (tx) => {
     await nameFree(tx, name, null);
-    const seed = args.seed ?? newSeed();
-    const token = brokerToken(args.secret, seed);
+    await phoneFree(tx, phone, null);
+    const invite = freshInvite(args.secret, now, args.seed);
     const [broker] = await tx
       .insert(brokers)
-      .values({ name, phone, seed, tokenHash: tokenHash(token), createdBy: args.actor.userId, createdAt: now, updatedAt: now })
+      .values({ name, phone, ...invite.kept, createdBy: args.actor.userId, createdAt: now, updatedAt: now })
       .returning({ id: brokers.id });
     await audit(tx, args.actor, "broker.create", "broker", broker!.id);
-    return { id: broker!.id, token };
+    return { id: broker!.id, invite: invite.token };
   });
+}
+
+/**
+ * Starts a broker's way in over: whatever password they had stops, every device of theirs is signed
+ * out, and a new invitation waits in place of any earlier one. It is what the office does for a
+ * broker who lost their password, whose invitation ran out, or whose phone is in other hands.
+ */
+async function reinvite(tx: Tx, brokerId: number, secret: string, now: Date): Promise<string> {
+  const invite = freshInvite(secret, now);
+  await tx
+    .update(brokers)
+    .set({ passwordHash: null, ...invite.kept, failedLogins: 0, lockedUntil: null, updatedAt: now })
+    .where(eq(brokers.id, brokerId));
+  await tx.delete(brokerSessions).where(eq(brokerSessions.brokerId, brokerId));
+  return invite.token;
 }
 
 export interface BrokerLine {
   id: number;
   name: string;
-  phone: string | null;
+  phone: string;
   active: boolean;
-  /** The link's token, shown again. Null when the stored seed no longer gives it: a new link is needed. */
-  token: string | null;
-  views: number;
-  lastViewAt: Date | null;
+  /** Where they stand with their account. */
+  access: BrokerAccess;
+  /** The invitation that waits for them, shown again. Null when none waits, or the one that did can no longer be shown. */
+  invite: { token: string; expiresAt: Date } | null;
+  /** When they last opened their list. */
+  lastSeenAt: Date | null;
   /** Requests of theirs still being followed, and all of them. */
   open: number;
   total: number;
@@ -91,7 +128,8 @@ export interface BrokerLine {
 }
 
 /** Every broker, the working ones first, then by name. */
-export async function listBrokers(db: Db, args: { secret: string }): Promise<BrokerLine[]> {
+export async function listBrokers(db: Db, args: { secret: string; now?: Date }): Promise<BrokerLine[]> {
+  const now = args.now ?? new Date();
   const rows = await db.select().from(brokers).orderBy(desc(brokers.active), asc(brokers.name), asc(brokers.id));
   if (!rows.length) return [];
   const theirs = await db
@@ -119,15 +157,18 @@ export async function listBrokers(db: Db, args: { secret: string }): Promise<Bro
     .orderBy(asc(clients.id));
 
   return rows.map((row) => {
-    const token = brokerToken(args.secret, row.seed);
+    // An invitation made under another secret can no longer be shown: it reads as one that ran out, and a new one is made.
+    const token = row.inviteSeed ? inviteToken(args.secret, row.inviteSeed) : null;
+    const waits = token != null && tokenHash(token) === row.inviteHash ? row.inviteExpiresAt : null;
+    const access = accessOf({ active: row.active, hasPassword: row.passwordHash != null, inviteExpiresAt: waits, lockedUntil: row.lockedUntil }, now);
     return {
       id: row.id,
       name: row.name,
       phone: row.phone,
       active: row.active,
-      token: tokenHash(token) === row.tokenHash ? token : null,
-      views: row.views,
-      lastViewAt: row.lastViewAt,
+      access,
+      invite: access === "invited" && token != null && waits != null ? { token, expiresAt: waits } : null,
+      lastSeenAt: row.lastSeenAt,
       open: open.filter((file) => file.brokerId === row.id).length,
       total: theirs.filter((file) => file.brokerId === row.id).length,
       waiting: open.filter((file) => file.brokerId === row.id && spoke.has(file.id)).length,
@@ -148,12 +189,15 @@ async function brokerById(tx: Tx, brokerId: number) {
 }
 
 /**
- * Changes a broker's name or mobile, or stops them, which shuts their link at once and leaves their
- * requests with the office. A new name is written on their requests too, where the old one stood.
+ * Changes a broker's name or mobile, or stops them. Stopping signs them out everywhere at once and
+ * leaves their requests with the office; working again brings back the password they had. A new
+ * mobile is a new name to sign in by, and the invitation went to the old one: the broker starts over
+ * from a fresh invitation, so nobody who held the old number keeps a way in. A new name is written
+ * on their requests too, where the old one stood.
  */
 export async function updateBroker(
   db: Db,
-  args: { brokerId: number; change: { name?: unknown; phone?: string | null; active?: boolean }; actor: Actor; now?: Date },
+  args: { brokerId: number; change: { name?: unknown; phone?: string | null; active?: boolean }; actor: Actor; secret: string; now?: Date },
 ): Promise<{ changed: string[] }> {
   const now = args.now ?? new Date();
   const name = args.change.name === undefined ? undefined : nameOf(args.change.name);
@@ -166,32 +210,36 @@ export async function updateBroker(
     const changed = [renamed && "name", rephoned && "phone", switched && "active"].filter((field): field is string => !!field);
     if (!changed.length) return { changed };
     if (renamed) await nameFree(tx, name, before.id);
+    if (rephoned) await phoneFree(tx, phone, before.id);
     await tx
       .update(brokers)
       .set({ ...(renamed ? { name } : {}), ...(rephoned ? { phone } : {}), ...(switched ? { active: args.change.active } : {}), updatedAt: now })
       .where(eq(brokers.id, before.id));
     if (renamed) await tx.update(clients).set({ source: name }).where(and(eq(clients.brokerId, before.id), eq(clients.source, before.name)));
+    if (rephoned) await reinvite(tx, before.id, args.secret, now);
+    else if (switched && !args.change.active) await tx.delete(brokerSessions).where(eq(brokerSessions.brokerId, before.id));
     // Whether a broker works is not private, so the log says what it became. A phone is, so it says only that it changed.
-    await audit(tx, args.actor, "broker.update", "broker", before.id, { changed, ...(switched ? { active: args.change.active } : {}) });
+    await audit(tx, args.actor, "broker.update", "broker", before.id, { changed, ...(switched ? { active: args.change.active } : {}), ...(rephoned ? { invited: true } : {}) });
     return { changed };
   });
 }
 
-/** Gives a broker a new link. The old one opens nothing from this moment. */
-export async function renewBrokerLink(db: Db, args: { brokerId: number; actor: Actor; secret: string; now?: Date }): Promise<{ token: string }> {
+/**
+ * Makes a new invitation for a broker, in place of any earlier one. A password they had stops with
+ * it and their devices are signed out: this is also how the office answers "I lost my password".
+ */
+export async function inviteBroker(db: Db, args: { brokerId: number; actor: Actor; secret: string; now?: Date }): Promise<{ token: string }> {
   const now = args.now ?? new Date();
   return db.transaction(async (tx) => {
     const broker = await brokerById(tx, args.brokerId);
-    const seed = newSeed();
-    const token = brokerToken(args.secret, seed);
-    await tx.update(brokers).set({ seed, tokenHash: tokenHash(token), views: 0, lastViewAt: null, updatedAt: now }).where(eq(brokers.id, broker.id));
-    await audit(tx, args.actor, "broker.link", "broker", broker.id);
+    const token = await reinvite(tx, broker.id, args.secret, now);
+    await audit(tx, args.actor, "broker.invite", "broker", broker.id, { reset: broker.passwordHash != null });
     return { token };
   });
 }
 
 /**
- * Ties to a broker the files that were written as coming through them before they had a link, so
+ * Ties to a broker the files that were written as coming through them before they had an account, so
  * they find them on their page. Only files that carry the broker's own name and no broker are tied.
  */
 export async function tieLooseFiles(db: Db, args: { brokerId: number; actor: Actor }): Promise<{ tied: number }> {

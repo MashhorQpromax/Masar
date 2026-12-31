@@ -95,7 +95,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             )
           )}
           {pickBroker && <Pick key={`broker-${card.broker?.id ?? "none"}`} label="الوسيط" value={card.broker ? String(card.broker.id) : "none"} options={through} send={tieBroker.bind(null, card.id)} />}
-          {card.broker && !card.broker.active && mayTie && <p className="fa-none">رابط هذا الوسيط موقوف، فلا يقرأ ما يُكتب له.</p>}
+          {card.broker && !card.broker.active && mayTie && <p className="fa-none">حساب هذا الوسيط موقوف، فلا يقرأ ما يُكتب له.</p>}
         </div>
       )}
 

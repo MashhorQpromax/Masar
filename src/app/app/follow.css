@@ -95,6 +95,9 @@
     color: var(--color-coral-ink);
     font-weight: 600;
   }
+  .fa-lede .num {
+    white-space: nowrap;
+  }
   .fa-where {
     display: flex;
     align-items: center;
@@ -1056,16 +1059,18 @@
   .fb-broker-body .fa-close .fa-input {
     background: #fff;
   }
-  /* The link reads from its start, where the site's name is, and is cut at its end. */
-  .fb-link {
-    direction: ltr;
+  /* Where a broker stands with their account, in a sentence. The sun lights the ones that need the manager. */
+  .fb-state-line {
     padding: 0 4px;
-    font-size: 13px;
-    color: var(--color-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-align: right;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--color-body);
+  }
+  .fb-state-line[data-tone="warn"] {
+    background: var(--color-sun-soft);
+    color: var(--color-sun-ink);
+    border-radius: 16px;
+    padding: 12px 15px;
   }
   .fb-loose {
     background: var(--color-sun-soft);
@@ -1295,6 +1300,119 @@
   .fb .fa-toast {
     bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px);
   }
+  /* ---------- The brokers' door: signing in, and choosing a password ---------- */
+  .fb-door-head {
+    display: grid;
+    justify-items: start;
+  }
+  .fb-art-door {
+    width: min(100%, 250px);
+    margin-bottom: 14px;
+    border-radius: 0;
+    animation: rise 0.7s var(--ease-out) both;
+  }
+  .fb-door .btn {
+    min-height: 56px;
+    margin-top: 8px;
+    font-size: 17px;
+  }
+  .fb-door .btn:disabled {
+    background: var(--color-navy-mist);
+    cursor: default;
+  }
+  .fb-door-go {
+    min-height: 54px;
+    margin-top: 18px;
+    padding-inline: 26px;
+  }
+  .fb-door-note,
+  .fb-door-demo {
+    padding: 14px 6px 0;
+    font-size: 14.5px;
+    line-height: 1.8;
+    color: var(--color-muted);
+    text-align: center;
+    animation: rise 0.7s 0.26s var(--ease-out) both;
+  }
+  .fb-door-demo {
+    padding-top: 4px;
+    animation: none;
+  }
+  /* A password box: the field and the eye that shows what was typed share one frame. */
+  .fb-pass {
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    border: 1.5px solid transparent;
+    border-radius: 16px;
+    background: var(--color-ground);
+    transition:
+      border-color 0.2s,
+      background 0.2s;
+  }
+  .fb-pass:focus-within {
+    border-color: var(--color-navy);
+    background: #fff;
+  }
+  .fb-pass input {
+    flex: 1;
+    min-width: 0;
+    min-height: 49px;
+    padding: 12px 15px;
+    border: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font: inherit;
+    font-size: 16px;
+    text-align: left;
+  }
+  .fb-pass input:focus-visible {
+    outline: none;
+  }
+  .fb-pass .field-eye[aria-pressed="true"],
+  .fb-pass .field-eye:hover {
+    background: var(--color-tile);
+  }
+  /* How far the password is from long enough: the line fills as it is typed, and turns when it is. */
+  .fb-meter {
+    height: 4px;
+    margin: 0 4px;
+    border-radius: 999px;
+    background: var(--color-ground);
+    overflow: hidden;
+  }
+  .fb-meter i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--color-sun);
+    transition:
+      inline-size 0.25s var(--ease-out),
+      background 0.3s;
+  }
+  .fb-meter[data-full] i {
+    background: var(--color-navy);
+  }
+  .fb-hint,
+  .fb-done {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 13.5px;
+    line-height: 1.7;
+    color: var(--color-muted);
+  }
+  .fb-hint[data-ok],
+  .fb-done {
+    color: var(--color-navy);
+    font-weight: 500;
+  }
+  .fb-done {
+    font-size: 14.5px;
+    animation: rise 0.4s var(--ease-out) both;
+  }
+
   /* The paper on the road: it sets off once, then rests where the road carries it. */
   .fb-art-paper {
     transform-box: fill-box;

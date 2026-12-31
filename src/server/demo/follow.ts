@@ -1,10 +1,11 @@
 import "server-only";
 import { addDays, followDay } from "@/domain/follow";
 import { eq } from "drizzle-orm";
-import { brokerFile, brokerSay, brokerSubmit, openBroker } from "../brokers/portal";
+import { DECOY_HASH } from "../auth/password";
+import { brokerFile, brokerSay, brokerSubmit } from "../brokers/portal";
 import { createBroker } from "../brokers/service";
 import type { Db } from "../db/client";
-import { clients, users } from "../db/schema";
+import { brokers, clients, users } from "../db/schema";
 import { assignRequest, closeFollow, logFollow, openRequest, todayIn } from "../follow/service";
 import { DEMO_LINK_SECRET } from "../messages/links";
 import { SYSTEM } from "../shared/actor";
@@ -16,8 +17,9 @@ const DAY = 86_400_000;
  * Invented requests for the follow-up app of a build without a database: one late, one for today,
  * some ahead, one with no day, one a broker just sent in, and one closed. Seven stay open, which is
  * past where the list starts to offer a search. Some are in the hands of the made-up office's
- * people and some wait to be taken; some came through its two made-up brokers, whose links are the
- * same on every copy of the demo. Nobody here is a real person and no number reaches anyone.
+ * people and some wait to be taken; some came through its made-up brokers. Two of those have an
+ * account and one was only just invited, with an invitation that is the same on every copy of the
+ * demo. Nobody here is a real person, no number reaches anyone, and nobody can sign in as any of them.
  */
 export async function seedDemoFollow(db: Db, now: Date): Promise<void> {
   const today = todayIn(now);
@@ -29,9 +31,16 @@ export async function seedDemoFollow(db: Db, now: Date): Promise<void> {
   const tell = (clientId: number, toBroker: string, at: Date) => step(clientId, { toBroker }, at);
 
   const fahad = await createBroker(db, { name: "أبو فهد", phone: "0500000041", actor: SYSTEM, secret: DEMO_LINK_SECRET, seed: "demo-broker-1", now: ago(40) });
-  const madar = await createBroker(db, { name: "مكتب المدار", actor: SYSTEM, secret: DEMO_LINK_SECRET, seed: "demo-broker-2", now: ago(25) });
-  const abuFahad = (await openBroker(db, { token: fahad.token, now: ago(0, 5), count: true }))!;
-  const alMadar = (await openBroker(db, { token: madar.token, now: ago(0, 3), count: true }))!;
+  const madar = await createBroker(db, { name: "مكتب المدار", phone: "0500000042", actor: SYSTEM, secret: DEMO_LINK_SECRET, seed: "demo-broker-2", now: ago(25) });
+  // One the office added an hour ago: their invitation waits, as a manager finds a new broker's.
+  await createBroker(db, { name: "مكتب الأفق", phone: "0500000043", actor: SYSTEM, secret: DEMO_LINK_SECRET, seed: "demo-broker-3", now: ago(0, 1) });
+  const abuFahad = { id: fahad.id, name: "أبو فهد" };
+  const alMadar = { id: madar.id, name: "مكتب المدار" };
+  // The first two took their invitations long ago. The password each holds is one nobody knows, so no one signs in as them.
+  const joined = async (id: number, seenAt: Date) =>
+    db.update(brokers).set({ passwordHash: DECOY_HASH, inviteSeed: null, inviteHash: null, inviteExpiresAt: null, lastLoginAt: seenAt, lastSeenAt: seenAt }).where(eq(brokers.id, id));
+  await joined(fahad.id, ago(0, 5));
+  await joined(madar.id, ago(0, 3));
 
   const bandar = await open({ name: "بندر", phone: "0500000031", city: "مكة", kind: "mortgage", amount: 800_000, said: "أرسل صك الأرض ويطلب تمويلاً عليها لسنة ونصف." }, 3, fahad.id);
   await tell(bandar, "نحتاج صورة الصك بعد تحديثه لنبدأ.", ago(2, 20));

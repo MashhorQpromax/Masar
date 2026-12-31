@@ -1,42 +1,24 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { BROKER_DAILY, BROKER_LINES, BROKER_TOKEN, byBrokerOrder, fromBroker, standingOf, type BrokerStanding } from "@/domain/brokers";
+import { BROKER_DAILY, BROKER_LINES, byBrokerOrder, fromBroker, standingOf, type BrokerStanding } from "@/domain/brokers";
 import { INBOX_PAPER, TRAY_MAX_FILES } from "@/domain/documents";
 import { FOLLOW_KINDS, isFollowKind, type FollowKind } from "@/domain/follow";
-import { tokenHash } from "../auth/secret";
 import type { Db, Tx } from "../db/client";
-import { brokers, clients, documentFiles, notes } from "../db/schema";
+import { clients, documentFiles, notes } from "../db/schema";
 import { keepFile } from "../documents/service";
 import { openRequest, todayIn } from "../follow/service";
 import { audit } from "../shared/audit";
 import { DomainError } from "../shared/errors";
 
 /**
- * A broker's own side. Nobody is signed in here: the link is the key. Every read and every write
- * below takes the broker the link opened and looks only at files that carry that broker's number,
- * so no request of another broker, and no file of the office's own, can be reached from a link.
+ * A broker's own side. Every read and every write below takes the broker who is signed in, as their
+ * door found them (`access.ts`), and looks only at files that carry that broker's number, so no
+ * request of another broker, and no file of the office's own, can be reached from a broker's account.
  */
 export interface BrokerSelf {
   id: number;
   name: string;
-}
-
-/** Who a link opens. Null for anything that is not a working broker's link. `count` marks one visit. */
-export async function openBroker(db: Db, args: { token: string; now?: Date; count?: boolean }): Promise<BrokerSelf | null> {
-  if (!BROKER_TOKEN.test(args.token)) return null;
-  const [broker] = await db
-    .select({ id: brokers.id, name: brokers.name })
-    .from(brokers)
-    .where(and(eq(brokers.tokenHash, tokenHash(args.token)), eq(brokers.active, true)));
-  if (!broker) return null;
-  if (args.count) {
-    await db
-      .update(brokers)
-      .set({ views: sql`${brokers.views} + 1`, lastViewAt: args.now ?? new Date() })
-      .where(eq(brokers.id, broker.id));
-  }
-  return broker;
 }
 
 /** A request as its broker sees it: what they asked for, where it stands, and the office's last word to them. */

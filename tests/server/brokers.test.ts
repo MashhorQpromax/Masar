@@ -1,12 +1,13 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BROKER_DAILY, BROKER_TOKEN, brokerPath } from "@/domain/brokers";
+import { BROKER_DAILY, INVITE_DAYS, INVITE_TOKEN, invitePath } from "@/domain/brokers";
 import { FILE_MAX_BYTES, INBOX_PAPER, TRAY_MAX_FILES } from "@/domain/documents";
 import { tokenHash } from "@/server/auth/secret";
-import { brokerFile, brokerRequest, brokerRequests, brokerSay, brokerSubmit, openBroker, type BrokerSelf } from "@/server/brokers/portal";
-import { brokerChoices, brokerToken, createBroker, listBrokers, renewBrokerLink, setRequestBroker, tieLooseFiles, updateBroker } from "@/server/brokers/service";
+import { readInvite } from "@/server/brokers/access";
+import { brokerFile, brokerRequest, brokerRequests, brokerSay, brokerSubmit, type BrokerSelf } from "@/server/brokers/portal";
+import { brokerChoices, createBroker, inviteBroker, inviteToken, listBrokers, setRequestBroker, tieLooseFiles, updateBroker } from "@/server/brokers/service";
 import type { Connection } from "@/server/db/client";
-import { auditLog, brokers, clients, documentFiles, documents, fileBlobs, notes, users } from "@/server/db/schema";
+import { auditLog, brokers, brokerSessions, clients, documentFiles, documents, fileBlobs, notes, users } from "@/server/db/schema";
 import { closeFollow, getFollow, listAskedAgain, listFollow, logFollow, openRequest, reopenFollow } from "@/server/follow/service";
 import { testDb } from "../helpers/db";
 
@@ -14,6 +15,7 @@ let c: Connection;
 // A Wednesday morning in Riyadh.
 const now = new Date("2026-12-30T07:00:00Z");
 const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+const days = (n: number) => later(n * 24 * 60);
 const SECRET = "a-secret-for-tests-only";
 let office: { userId: number; ip: string };
 const system = { userId: null, ip: "10.0.0.7" };
@@ -38,110 +40,162 @@ const step = (over: Record<string, unknown> = {}) => ({ event: null, eventSaid: 
 const sent = (over: Record<string, unknown> = {}) => ({ name: "عميل الوسيط", phone: null, city: null, kind: null, amount: null, said: "يطلب تمويلاً عقارياً.", ...over });
 const pdf = (text: string) => new TextEncoder().encode(`%PDF-1.4\n${text}\n%%EOF\n`);
 
-/** A broker with a working link, as the pages hold one once the link opened. */
-async function broker(name: string, phone: string | null = null): Promise<BrokerSelf & { token: string }> {
-  const made = await createBroker(c.db, { name, phone, actor: office, secret: SECRET, now });
-  return { id: made.id, name, token: made.token };
-}
+let numbers = 0;
+/** A mobile no other broker of these tests has. */
+const mobile = () => `0501${String(++numbers).padStart(6, "0")}`;
 
-describe("a broker's link", () => {
-  it("is made with the broker, and only its seed and its hash are kept", async () => {
+/** A broker of the office, as the pages hold one once they are signed in, with the invitation that was made for them. */
+async function broker(name: string, phone: string = mobile()): Promise<BrokerSelf & { invite: string }> {
+  const made = await createBroker(c.db, { name, phone, actor: office, secret: SECRET, now });
+  return { id: made.id, name, invite: made.invite };
+}
+/** As a broker is once they chose a password. The hash is of nothing anyone knows: these tests never sign in. */
+const joined = (id: number) => c.db.update(brokers).set({ passwordHash: "$2b$04$not-a-real-hash-for-these-tests-only.......................", inviteSeed: null, inviteHash: null, inviteExpiresAt: null }).where(eq(brokers.id, id));
+const line = async (id: number, at: Date = now, secret: string = SECRET) => (await listBrokers(c.db, { secret, now: at })).find((one) => one.id === id)!;
+
+describe("a broker's account, as the office keeps it", () => {
+  it("starts with an invitation, of which only the seed and the hash are kept", async () => {
     const made = await createBroker(c.db, { name: "  أبو   فهد ", phone: "050 000 0041", actor: office, secret: SECRET, now });
-    expect(made.token).toMatch(BROKER_TOKEN);
+    expect(made.invite).toMatch(INVITE_TOKEN);
     const kept = await brokerRow(made.id);
-    expect(kept).toMatchObject({ name: "أبو فهد", phone: "966500000041", active: true, views: 0, lastViewAt: null, createdBy: office.userId, tokenHash: tokenHash(made.token) });
-    // The token is in the link alone: the row holds what it is worked out from, never the token.
-    expect(JSON.stringify(kept)).not.toContain(made.token);
-    expect(brokerToken(SECRET, kept.seed)).toBe(made.token);
-    // The same seed under another secret is another link: a copy of the database opens nothing.
-    expect(brokerToken("another-secret-altogether", kept.seed)).not.toBe(made.token);
-    expect(brokerPath(made.token)).toBe(`/b/${made.token}`);
+    expect(kept).toMatchObject({
+      name: "أبو فهد",
+      phone: "966500000041",
+      active: true,
+      // Nobody of the office sets a password: the broker has none until they choose one.
+      passwordHash: null,
+      inviteHash: tokenHash(made.invite),
+      inviteExpiresAt: days(INVITE_DAYS),
+      failedLogins: 0,
+      lockedUntil: null,
+      lastLoginAt: null,
+      lastSeenAt: null,
+      createdBy: office.userId,
+    });
+    // The token is in the message alone: the row holds what it is worked out from, never the token.
+    expect(JSON.stringify(kept)).not.toContain(made.invite);
+    expect(inviteToken(SECRET, kept.inviteSeed!)).toBe(made.invite);
+    // The same seed under another secret is another invitation: a copy of the database opens nothing.
+    expect(inviteToken("another-secret-altogether", kept.inviteSeed!)).not.toBe(made.invite);
+    expect(invitePath(made.invite)).toBe(`/b/start/${made.invite}`);
     expect(await lastAudit()).toMatchObject({ action: "broker.create", entity: "broker", entityId: made.id, userId: office.userId, ip: "10.0.0.7" });
-    // The log names the broker by number, and holds neither the link nor the mobile.
-    expect(JSON.stringify(await lastAudit())).not.toContain(made.token);
+    // The log names the broker by number, and holds neither the invitation nor the mobile.
+    expect(JSON.stringify(await lastAudit())).not.toContain(made.invite);
     expect(JSON.stringify(await lastAudit())).not.toContain("966500000041");
   });
 
-  it("gives every broker a link of their own", async () => {
+  it("gives every broker an invitation of their own", async () => {
     const tokens = new Set<string>();
-    for (const name of ["مكتب الأول", "مكتب الثاني", "مكتب الثالث"]) tokens.add((await broker(name)).token);
+    for (const name of ["مكتب الأول", "مكتب الثاني", "مكتب الثالث"]) tokens.add((await broker(name)).invite);
     expect(tokens.size).toBe(3);
   });
 
-  it("is refused without a name, with a number that is not one, or a name another broker carries", async () => {
+  it("is refused without a name or a mobile, or with a name or a mobile another broker carries", async () => {
     const count = async () => (await c.db.select({ id: brokers.id }).from(brokers)).length;
     const before = await count();
-    const add = (name: unknown, phone: string | null = null) => createBroker(c.db, { name, phone, actor: office, secret: SECRET, now });
+    // With no mobile named, a new one is used. A mobile named as nothing is nothing.
+    const add = (name: unknown, ...phone: [string | null | undefined] | []) => createBroker(c.db, { name, phone: phone.length ? phone[0] : mobile(), actor: office, secret: SECRET, now });
     expect(await code(() => add(" "))).toBe("INVALID_INPUT");
     expect(await code(() => add("س"))).toBe("INVALID_INPUT");
     expect(await code(() => add("س".repeat(81)))).toBe("INVALID_INPUT");
     expect(await code(() => add(null))).toBe("INVALID_INPUT");
-    expect(await code(() => add("وسيط برقم خاطئ", "123"))).toBe("BAD_PHONE");
+    // The mobile is what a broker signs in with, so there is no broker without one.
+    for (const phone of ["123", "", "   ", null, undefined]) expect(await code(() => add("وسيط برقم خاطئ", phone)), JSON.stringify(phone)).toBe("BAD_PHONE");
     // Two brokers under one name could not be told apart on a request, however the name is typed.
     expect(await code(() => add("ابو فهد"))).toBe("BROKER_KNOWN");
     expect(await code(() => add("أبو  فهد"))).toBe("BROKER_KNOWN");
+    // And two under one mobile could not be told apart at the door, however the number is typed.
+    for (const phone of ["0500000041", "+966 50 000 0041", "٠٥٠٠٠٠٠٠٤١", "500000041"]) expect(await code(() => add("وسيط بجوال غيره", phone)), phone).toBe("PHONE_TAKEN");
     expect(await count()).toBe(before);
   });
 
-  it("opens the broker it was made for, and nothing else opens anyone", async () => {
-    const mine = await broker("وسيط الباب");
-    expect(await openBroker(c.db, { token: mine.token })).toEqual({ id: mine.id, name: "وسيط الباب" });
-    const wrong = `${mine.token.slice(0, 31)}${mine.token.endsWith("A") ? "B" : "A"}`;
-    for (const token of [wrong, "", "x", mine.token.toLowerCase() === mine.token ? mine.token.toUpperCase() : mine.token.toLowerCase(), `${mine.token} `, `${mine.token}a`, tokenHash(mine.token), (await brokerRow(mine.id)).seed, String(mine.id)]) {
-      expect(await openBroker(c.db, { token }), JSON.stringify(token)).toBeNull();
-    }
+  it("is read by the office as invited, in, locked, lapsed or stopped", async () => {
+    const mine = await broker("وسيط الأحوال");
+    expect(await line(mine.id)).toMatchObject({ access: "invited", active: true, invite: { token: mine.invite, expiresAt: days(INVITE_DAYS) }, lastSeenAt: null });
+    // A minute before the week is out it still waits. At the week it ran out, and is shown no more.
+    expect(await line(mine.id, later(INVITE_DAYS * 24 * 60 - 1))).toMatchObject({ access: "invited" });
+    expect(await line(mine.id, days(INVITE_DAYS))).toMatchObject({ access: "lapsed", invite: null });
+
+    await joined(mine.id);
+    expect(await line(mine.id)).toMatchObject({ access: "in", invite: null });
+    await c.db.update(brokers).set({ lockedUntil: later(15) }).where(eq(brokers.id, mine.id));
+    expect(await line(mine.id, later(14))).toMatchObject({ access: "locked", invite: null });
+    expect(await line(mine.id, later(15))).toMatchObject({ access: "in" });
+
+    await updateBroker(c.db, { brokerId: mine.id, change: { active: false }, actor: office, secret: SECRET, now });
+    // Stopped is said before anything else about them.
+    expect(await line(mine.id, later(14))).toMatchObject({ access: "stopped", active: false, invite: null });
   });
 
-  it("counts a visit only when it is asked to", async () => {
-    const mine = await broker("وسيط الزيارات");
-    await openBroker(c.db, { token: mine.token, now });
-    expect(await brokerRow(mine.id)).toMatchObject({ views: 0, lastViewAt: null });
-    await openBroker(c.db, { token: mine.token, now: later(5), count: true });
-    await openBroker(c.db, { token: mine.token, now: later(9), count: true });
-    expect(await brokerRow(mine.id)).toMatchObject({ views: 2, lastViewAt: later(9) });
+  it("shows a waiting invitation again, while the secret it was made under stands", async () => {
+    const mine = await broker("وسيط تُعرض دعوته");
+    expect((await line(mine.id)).invite).toEqual({ token: mine.invite, expiresAt: days(INVITE_DAYS) });
+    // Under another secret the stored seed no longer gives the invitation: none is shown, and it reads as one that ran out.
+    expect(await line(mine.id, now, "another-secret-altogether")).toMatchObject({ access: "lapsed", invite: null });
+    // An invitation is never shown for one who has a password, even if a row still carried one.
+    await c.db.update(brokers).set({ passwordHash: "x" }).where(eq(brokers.id, mine.id));
+    expect(await line(mine.id)).toMatchObject({ access: "in", invite: null });
   });
 
-  it("is shut at once when the broker is stopped, and is the same link when they work again", async () => {
+  it("is stopped at once, which signs the broker out, and works again with what they had", async () => {
     const mine = await broker("وسيط موقوف");
+    await joined(mine.id);
+    const hash = (await brokerRow(mine.id)).passwordHash;
+    await c.db.insert(brokerSessions).values([
+      { tokenHash: tokenHash("a-session-of-the-stopped-broker"), brokerId: mine.id, expiresAt: days(30) },
+      { tokenHash: tokenHash("another-device-of-the-same-broker"), brokerId: mine.id, expiresAt: days(30) },
+    ]);
+    const sessionsOf = async (id: number) => (await c.db.select().from(brokerSessions).where(eq(brokerSessions.brokerId, id))).length;
     const before = await audits();
-    expect(await updateBroker(c.db, { brokerId: mine.id, change: { active: false }, actor: office, now })).toEqual({ changed: ["active"] });
-    expect(await openBroker(c.db, { token: mine.token })).toBeNull();
-    expect(await openBroker(c.db, { token: mine.token, count: true })).toBeNull();
-    expect((await brokerRow(mine.id)).views).toBe(0);
+    expect(await updateBroker(c.db, { brokerId: mine.id, change: { active: false }, actor: office, secret: SECRET, now })).toEqual({ changed: ["active"] });
+    expect(await sessionsOf(mine.id)).toBe(0);
+    expect(await brokerRow(mine.id)).toMatchObject({ active: false, passwordHash: hash });
     expect(await lastAudit()).toMatchObject({ action: "broker.update", entity: "broker", entityId: mine.id, details: { changed: ["active"], active: false } });
-    await updateBroker(c.db, { brokerId: mine.id, change: { active: true }, actor: office, now });
-    expect(await openBroker(c.db, { token: mine.token })).toEqual({ id: mine.id, name: "وسيط موقوف" });
+    await updateBroker(c.db, { brokerId: mine.id, change: { active: true }, actor: office, secret: SECRET, now });
+    // The password they chose is theirs again. Nothing signed them back in: they sign in themselves.
+    expect(await brokerRow(mine.id)).toMatchObject({ active: true, passwordHash: hash });
+    expect(await sessionsOf(mine.id)).toBe(0);
+    expect(await line(mine.id)).toMatchObject({ access: "in" });
     expect(await audits()).toBe(before + 2);
   });
 
-  it("dies when a new one is given in its place", async () => {
-    const mine = await broker("وسيط الرابط الجديد");
-    await openBroker(c.db, { token: mine.token, count: true, now });
-    const renewed = await renewBrokerLink(c.db, { brokerId: mine.id, actor: office, secret: SECRET, now: later(1) });
-    expect(renewed.token).toMatch(BROKER_TOKEN);
-    expect(renewed.token).not.toBe(mine.token);
-    expect(await openBroker(c.db, { token: mine.token })).toBeNull();
-    expect(await openBroker(c.db, { token: renewed.token })).toEqual({ id: mine.id, name: "وسيط الرابط الجديد" });
-    // A new link starts its own count of visits.
-    expect(await brokerRow(mine.id)).toMatchObject({ views: 0, lastViewAt: null, tokenHash: tokenHash(renewed.token) });
-    expect(await lastAudit()).toMatchObject({ action: "broker.link", entity: "broker", entityId: mine.id });
-    expect(JSON.stringify(await lastAudit())).not.toContain(renewed.token);
-    expect(await code(() => renewBrokerLink(c.db, { brokerId: 9999, actor: office, secret: SECRET }))).toBe("NOT_FOUND");
+  it("keeps a stopped broker's invitation shut until they work again", async () => {
+    const mine = await broker("وسيط أوقف قبل أن يدخل");
+    await updateBroker(c.db, { brokerId: mine.id, change: { active: false }, actor: office, secret: SECRET, now });
+    expect(await readInvite(c.db, { token: mine.invite, now })).toBeNull();
+    await updateBroker(c.db, { brokerId: mine.id, change: { active: true }, actor: office, secret: SECRET, now });
+    expect(await readInvite(c.db, { token: mine.invite, now })).toMatchObject({ id: mine.id });
   });
 
-  it("can be shown again by the office, while the secret it was made under stands", async () => {
-    const mine = await broker("وسيط يُعرض رابطه");
-    const shown = (await listBrokers(c.db, { secret: SECRET })).find((line) => line.id === mine.id)!;
-    expect(shown.token).toBe(mine.token);
-    // Under another secret the stored seed no longer gives the link: none is shown, and a new one is needed.
-    const other = (await listBrokers(c.db, { secret: "another-secret-altogether" })).find((line) => line.id === mine.id)!;
-    expect(other.token).toBeNull();
+  it("is started over by a new invitation: the old one dies, and so do a password and the sessions it opened", async () => {
+    const mine = await broker("وسيط الدعوة الجديدة");
+    // Not yet in: a new invitation takes the place of the one that waited.
+    const second = await inviteBroker(c.db, { brokerId: mine.id, actor: office, secret: SECRET, now: later(1) });
+    expect(second.token).toMatch(INVITE_TOKEN);
+    expect(second.token).not.toBe(mine.invite);
+    expect(await readInvite(c.db, { token: mine.invite, now: later(1) })).toBeNull();
+    expect(await readInvite(c.db, { token: second.token, now: later(1) })).toEqual({ id: mine.id, name: "وسيط الدعوة الجديدة", phone: (await brokerRow(mine.id)).phone });
+    expect(await brokerRow(mine.id)).toMatchObject({ inviteHash: tokenHash(second.token), inviteExpiresAt: new Date(later(1).getTime() + INVITE_DAYS * 86_400_000), passwordHash: null });
+    expect(await lastAudit()).toMatchObject({ action: "broker.invite", entity: "broker", entityId: mine.id, userId: office.userId, details: { reset: false } });
+    expect(JSON.stringify(await lastAudit())).not.toContain(second.token);
+
+    // Signed up, locked after wrong passwords, and on two devices: a new invitation ends all of it.
+    await joined(mine.id);
+    await c.db.update(brokers).set({ failedLogins: 3, lockedUntil: later(15) }).where(eq(brokers.id, mine.id));
+    await c.db.insert(brokerSessions).values({ tokenHash: tokenHash("a-session-before-the-new-invitation"), brokerId: mine.id, expiresAt: days(30) });
+    const third = await inviteBroker(c.db, { brokerId: mine.id, actor: office, secret: SECRET, now: later(2) });
+    expect(await brokerRow(mine.id)).toMatchObject({ passwordHash: null, failedLogins: 0, lockedUntil: null, inviteHash: tokenHash(third.token) });
+    expect(await c.db.select().from(brokerSessions).where(eq(brokerSessions.brokerId, mine.id))).toEqual([]);
+    expect(await line(mine.id, later(2))).toMatchObject({ access: "invited", invite: { token: third.token } });
+    // The log says a password stopped with it.
+    expect(await lastAudit()).toMatchObject({ action: "broker.invite", entityId: mine.id, details: { reset: true } });
+    expect(await code(() => inviteBroker(c.db, { brokerId: 9999, actor: office, secret: SECRET }))).toBe("NOT_FOUND");
   });
 });
 
-describe("what a broker reaches through their link", () => {
-  let a: BrokerSelf & { token: string };
-  let b: BrokerSelf & { token: string };
+describe("what a broker reaches from their account", () => {
+  let a: BrokerSelf;
+  let b: BrokerSelf;
   const mine: Record<string, number> = {};
   let theirs: number;
   let officeOwn: number;
@@ -291,9 +345,9 @@ describe("what a broker reaches through their link", () => {
   it("loses everything at once when the broker is stopped", async () => {
     const stopped = await broker("وسيط سيتوقف");
     const id = (await brokerSubmit(c.db, { broker: stopped, input: sent({ name: "عميل الموقوف" }), now })).clientId;
-    await updateBroker(c.db, { brokerId: stopped.id, change: { active: false }, actor: office, now });
-    expect(await openBroker(c.db, { token: stopped.token })).toBeNull();
-    // Their requests stay with the office, tied to them, and the office is told the link is shut.
+    await updateBroker(c.db, { brokerId: stopped.id, change: { active: false }, actor: office, secret: SECRET, now });
+    expect(await readInvite(c.db, { token: stopped.invite, now })).toBeNull();
+    // Their requests stay with the office, tied to them, and the office is told the account is stopped.
     expect(await getFollow(c.db, id)).toMatchObject({ brokerId: stopped.id, broker: { id: stopped.id, name: "وسيط سيتوقف", active: false } });
     expect((await brokerChoices(c.db)).map((choice) => choice.id)).not.toContain(stopped.id);
   });
@@ -590,37 +644,66 @@ describe("the office's side of its brokers", () => {
     const other = (await openRequest(c.db, { input: request({ name: "معاملة بمصدر آخر" }), actor: office, now, brokerId: renamed.id })).clientId;
     await c.db.update(clients).set({ source: "عن طريق جاره" }).where(eq(clients.id, other));
     const loose = (await openRequest(c.db, { input: request({ name: "معاملة غير مربوطة", source: "وسيط قبل التسمية" }), actor: office, now })).clientId;
+    const change = (brokerId: number, fields: { name?: unknown; phone?: string | null; active?: boolean }, at: Date = now) => updateBroker(c.db, { brokerId, change: fields, actor: office, secret: SECRET, now: at });
 
     const before = await audits();
-    expect(await updateBroker(c.db, { brokerId: renamed.id, change: { name: "وسيط قبل التسمية", phone: "050 000 0071", active: true }, actor: office, now })).toEqual({ changed: [] });
-    expect(await updateBroker(c.db, { brokerId: renamed.id, change: {}, actor: office, now })).toEqual({ changed: [] });
+    expect(await change(renamed.id, { name: "وسيط قبل التسمية", phone: "050 000 0071", active: true })).toEqual({ changed: [] });
+    expect(await change(renamed.id, {})).toEqual({ changed: [] });
     expect(await audits()).toBe(before);
 
-    expect(await updateBroker(c.db, { brokerId: renamed.id, change: { name: "  وسيط   بعد التسمية ", phone: "0500000072" }, actor: office, now: later(5) })).toEqual({ changed: ["name", "phone"] });
-    expect(await brokerRow(renamed.id)).toMatchObject({ name: "وسيط بعد التسمية", phone: "966500000072", active: true, updatedAt: later(5) });
+    expect(await change(renamed.id, { name: "  وسيط   بعد التسمية " }, later(5))).toEqual({ changed: ["name"] });
+    expect(await brokerRow(renamed.id)).toMatchObject({ name: "وسيط بعد التسمية", phone: "966500000071", active: true, updatedAt: later(5) });
     expect((await row(tied)).source).toBe("وسيط بعد التسمية");
     // A source a person wrote stays, and a file that is not tied to them is not theirs to rename.
     expect((await row(other)).source).toBe("عن طريق جاره");
     expect((await row(loose)).source).toBe("وسيط قبل التسمية");
-    expect(await lastAudit()).toMatchObject({ action: "broker.update", entity: "broker", entityId: renamed.id, details: { changed: ["name", "phone"] } });
-    // The log says a mobile changed, and holds neither the old nor the new one.
-    expect(JSON.stringify(await lastAudit())).not.toMatch(/96650000007\d/);
-    // The link is the same one after a new name.
-    expect(await openBroker(c.db, { token: renamed.token })).toEqual({ id: renamed.id, name: "وسيط بعد التسمية" });
+    expect(await lastAudit()).toMatchObject({ action: "broker.update", entity: "broker", entityId: renamed.id, details: { changed: ["name"] } });
+    expect((await lastAudit()).details).not.toHaveProperty("invited");
+    // A new name changes nothing about their way in: the invitation that waited is the same one.
+    expect(await readInvite(c.db, { token: renamed.invite, now })).toEqual({ id: renamed.id, name: "وسيط بعد التسمية", phone: "966500000071" });
 
-    await updateBroker(c.db, { brokerId: renamed.id, change: { phone: "" }, actor: office, now });
-    expect((await brokerRow(renamed.id)).phone).toBeNull();
-    const taken = await broker("اسم مأخوذ");
-    expect(await code(() => updateBroker(c.db, { brokerId: renamed.id, change: { name: "اسم  مأخوذ" }, actor: office, now }))).toBe("BROKER_KNOWN");
-    expect(await code(() => updateBroker(c.db, { brokerId: renamed.id, change: { name: "س" }, actor: office, now }))).toBe("INVALID_INPUT");
-    expect(await code(() => updateBroker(c.db, { brokerId: renamed.id, change: { phone: "123" }, actor: office, now }))).toBe("BAD_PHONE");
-    expect(await code(() => updateBroker(c.db, { brokerId: 9999, change: { active: false }, actor: office, now }))).toBe("NOT_FOUND");
-    // Its own name typed another way is not another broker's.
-    expect(await code(() => updateBroker(c.db, { brokerId: taken.id, change: { name: "اسم مأخوذ " }, actor: office, now }))).toBe("ok");
-    expect((await brokerRow(renamed.id)).name).toBe("وسيط بعد التسمية");
+    const taken = await broker("اسم مأخوذ", "0500000073");
+    expect(await code(() => change(renamed.id, { name: "اسم  مأخوذ" }))).toBe("BROKER_KNOWN");
+    expect(await code(() => change(renamed.id, { name: "س" }))).toBe("INVALID_INPUT");
+    // A broker is never left without a mobile, or with one that is not a number or is another's.
+    for (const phone of ["123", "", null]) expect(await code(() => change(renamed.id, { phone })), JSON.stringify(phone)).toBe("BAD_PHONE");
+    expect(await code(() => change(renamed.id, { phone: "+966 50 000 0073" }))).toBe("PHONE_TAKEN");
+    expect(await code(() => change(9999, { active: false }))).toBe("NOT_FOUND");
+    // Its own name typed another way is not another broker's, and its own mobile is not taken.
+    expect(await code(() => change(taken.id, { name: "اسم مأخوذ ", phone: "0500000073" }))).toBe("ok");
+    expect(await brokerRow(renamed.id)).toMatchObject({ name: "وسيط بعد التسمية", phone: "966500000071" });
   });
 
-  it("ties to a broker the files written under their name before they had a link", async () => {
+  it("starts a broker over from a new invitation when their mobile changes", async () => {
+    const moved = await broker("وسيط غيّر جواله", "0500000081");
+    await joined(moved.id);
+    await c.db.update(brokers).set({ failedLogins: 2, lockedUntil: later(15) }).where(eq(brokers.id, moved.id));
+    await c.db.insert(brokerSessions).values({ tokenHash: tokenHash("a-session-on-the-old-number"), brokerId: moved.id, expiresAt: days(30) });
+
+    expect(await updateBroker(c.db, { brokerId: moved.id, change: { phone: "0500000082" }, actor: office, secret: SECRET, now: later(3) })).toEqual({ changed: ["phone"] });
+    // The number is the name they sign in by, and the invitation went to the old one: whoever holds the old number keeps no way in.
+    const kept = await brokerRow(moved.id);
+    expect(kept).toMatchObject({ phone: "966500000082", passwordHash: null, failedLogins: 0, lockedUntil: null, inviteExpiresAt: new Date(later(3).getTime() + INVITE_DAYS * 86_400_000) });
+    expect(await c.db.select().from(brokerSessions).where(eq(brokerSessions.brokerId, moved.id))).toEqual([]);
+    const shown = await line(moved.id, later(3));
+    expect(shown).toMatchObject({ access: "invited", phone: "966500000082" });
+    expect(shown.invite!.token).not.toBe(moved.invite);
+    expect(await readInvite(c.db, { token: moved.invite, now: later(3) })).toBeNull();
+    expect(await readInvite(c.db, { token: shown.invite!.token, now: later(3) })).toMatchObject({ id: moved.id, phone: "966500000082" });
+    expect(await lastAudit()).toMatchObject({ action: "broker.update", entity: "broker", entityId: moved.id, details: { changed: ["phone"], invited: true } });
+    // The log says a mobile changed, and holds neither the old nor the new one, nor the invitation.
+    expect(JSON.stringify(await lastAudit())).not.toMatch(/96650000008\d/);
+    expect(JSON.stringify(await lastAudit())).not.toContain(shown.invite!.token);
+
+    // Stopped and given a new mobile at once: the sessions end, and the invitation waits for when they work again.
+    await joined(moved.id);
+    expect(await updateBroker(c.db, { brokerId: moved.id, change: { phone: "0500000083", active: false }, actor: office, secret: SECRET, now: later(4) })).toEqual({ changed: ["phone", "active"] });
+    expect(await brokerRow(moved.id)).toMatchObject({ phone: "966500000083", active: false, passwordHash: null });
+    expect(await line(moved.id, later(4))).toMatchObject({ access: "stopped", invite: null });
+    expect(await lastAudit()).toMatchObject({ details: { changed: ["phone", "active"], active: false, invited: true } });
+  });
+
+  it("ties to a broker the files written under their name before they had an account", async () => {
     const add = async (name: string, source: string | null) => (await openRequest(c.db, { input: request({ name, source }), actor: system, now })).clientId;
     const exact = await add("مكتوبة باسمه", "أبو راشد");
     const typed = await add("مكتوبة بهمزة أخرى", "ابو  راشد");
@@ -654,7 +737,7 @@ describe("the office's side of its brokers", () => {
   it("lists its brokers, the working ones first, with how much of their work is open", async () => {
     const fresh = await testDb();
     try {
-      const add = async (name: string) => (await createBroker(fresh.db, { name, actor: system, secret: SECRET, now })).id;
+      const add = async (name: string) => (await createBroker(fresh.db, { name, phone: mobile(), actor: system, secret: SECRET, now })).id;
       const zayd = await add("زيد");
       const badr = await add("بدر");
       const stopped = await add("أحمد الموقوف");
@@ -665,8 +748,8 @@ describe("the office's side of its brokers", () => {
       await send(stopped, "معاملة الموقوف");
       await logFollow(fresh.db, { clientId: one, input: step({ said: "بدأنا بها." }), actor: system, now });
       await closeFollow(fresh.db, { clientId: two, outcome: "won", reason: "صُرف التمويل", actor: system, now });
-      await updateBroker(fresh.db, { brokerId: stopped, change: { active: false }, actor: system, now });
-      const lines = await listBrokers(fresh.db, { secret: SECRET });
+      await updateBroker(fresh.db, { brokerId: stopped, change: { active: false }, actor: system, secret: SECRET, now });
+      const lines = await listBrokers(fresh.db, { secret: SECRET, now });
       expect(lines.map((line) => [line.name, line.active, line.open, line.total, line.waiting])).toEqual([
         // Open requests where the last word is theirs wait on the office. A closed one does not.
         ["بدر", true, 2, 3, 1],
@@ -674,10 +757,15 @@ describe("the office's side of its brokers", () => {
         ["أحمد الموقوف", false, 1, 1, 1],
       ]);
       expect(three).toBeGreaterThan(two);
-      for (const line of lines) expect(line.token, line.name).toMatch(BROKER_TOKEN);
+      // The working ones were just invited, and their invitations are there to be sent. A stopped one's is not shown.
+      expect(lines.map((one) => [one.access, one.invite?.token.length ?? null])).toEqual([
+        ["invited", 32],
+        ["invited", 32],
+        ["stopped", null],
+      ]);
       expect((await brokerChoices(fresh.db)).map((choice) => choice.name)).toEqual(["بدر", "زيد"]);
-      expect(lines.find((line) => line.id === zayd)).toMatchObject({ views: 0, lastViewAt: null, phone: null, loose: [] });
-      expect(await listBrokers(fresh.db, { secret: SECRET })).toEqual(lines);
+      expect(lines.find((one) => one.id === zayd)).toMatchObject({ lastSeenAt: null, loose: [] });
+      expect(await listBrokers(fresh.db, { secret: SECRET, now })).toEqual(lines);
     } finally {
       await fresh.close();
     }
