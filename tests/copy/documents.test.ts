@@ -64,8 +64,9 @@ describe("the wording of papers", () => {
     expect(owedLines([])).toEqual([]);
   });
 
-  it("names the tray of what arrived by WhatsApp", () => {
-    expect(paperLabel({ code: "inbox", label: null }, { sector: "gov", nationality: "saudi" })).toBe("وصل في واتساب");
+  it("names the tray of what arrived and was not sorted, wherever it came from", () => {
+    // WhatsApp fills it, and so do a broker's link and the follow-up app: the name says what it is, not one of its sources.
+    expect(paperLabel({ code: "inbox", label: null }, { sector: "gov", nationality: "saudi" })).toBe("وصل ولم يُفرز");
   });
 
   it("has a sentence for every refusal", () => {

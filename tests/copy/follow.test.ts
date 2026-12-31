@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayChoices, dayHeadline, dueText, FOLLOW_ERROR_CODES, FOLLOW_EVENT, FOLLOW_GROUP, FOLLOW_KIND, FOLLOW_STATE, followError, requestsCount, SAVED } from "@/copy/follow";
+import { dayChoices, dayHeadline, dueText, FOLLOW_ERROR_CODES, FOLLOW_EVENT, FOLLOW_GROUP, FOLLOW_KIND, FOLLOW_STATE, followError, openCount, requestsCount, SAVED } from "@/copy/follow";
 import { NOTE_KIND } from "@/copy/clients";
 import { FOLLOW_EVENTS, FOLLOW_KINDS, FOLLOW_STATES } from "@/domain/follow";
 
@@ -72,6 +72,11 @@ describe("the wording of the follow-up app", () => {
     expect(requestsCount(2)).toBe("معاملتان");
     expect(requestsCount(5)).toBe("خمس معاملات");
     expect(requestsCount(19)).toBe("19 معاملة");
+    // What is said of them agrees with the count: two take the dual.
+    expect(openCount(1)).toBe("معاملة واحدة مفتوحة");
+    expect(openCount(2)).toBe("معاملتان مفتوحتان");
+    expect(openCount(4)).toBe("أربع معاملات مفتوحة");
+    expect(openCount(19)).toBe("19 معاملة مفتوحة");
     expect(dayHeadline(2, 6)).toBe("معاملتان");
     expect(dayHeadline(0, 6)).toBe("لا شيء ينتظرك اليوم");
     expect(dayHeadline(0, 0)).toBe("ابدأ بأول معاملة");

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { at, createdAt, id, masar } from "./_shared";
 
-export const userRole = masar.enum("user_role", ["admin", "analyst", "officer", "viewer"]);
+export const userRole = masar.enum("user_role", ["admin", "analyst", "officer", "viewer", "clerk"]);
 
 export const users = masar.table(
   "users",

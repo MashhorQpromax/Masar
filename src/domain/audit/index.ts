@@ -17,8 +17,12 @@ export const AUDIT_AREAS = {
     "user.passkey_add",
     "user.passkey_remove",
     "user.sessions_end",
+    "broker.create",
+    "broker.update",
+    "broker.invite",
+    "broker.password",
   ],
-  clients: ["client.create", "client.update", "client.contact", "client.note", "client.follow", "client.consent", "client.condition_answer", "client.fact_rely", "study.approve", "client.reject", "client.reopen", "credit.report_add", "credit.report_review", "project.save", "client.share_consent", "client.share_withdraw"],
+  clients: ["client.create", "client.update", "client.contact", "client.note", "client.follow", "client.assign", "client.broker", "client.broker_said", "client.consent", "client.condition_answer", "client.fact_rely", "study.approve", "client.reject", "client.reopen", "credit.report_add", "credit.report_review", "project.save", "client.share_consent", "client.share_withdraw"],
   deals: ["deal.save", "deal.fee", "deal.fee_approve", "deal.fee_collected", "deal.report", "deal.stage", "deal.route", "settings.fees", "settings.requests"],
   papers: ["doc.upload", "doc.remove", "doc.move", "doc.review", "doc.state", "doc.add", "doc.drop", "doc.open"],
   messages: ["wa.send", "wa.handled", "link.open", "link.close"],
@@ -59,8 +63,22 @@ export function areaOf(action: string): AuditArea | null {
 
 /**
  * Events worth a second look: a way in that failed, a private file that was opened, and every change
- * to who may enter and what they may do.
+ * to who may enter and what they may do or see. A broker's account is a way in, and tying a request
+ * to a broker shows it to someone outside the office.
  */
-export const WATCHED_ACTIONS: readonly AuditAction[] = ["login_failed", "doc.open", "user.create", "user.update", "user.password_reset", "user.signin_reset", "user.unlock", "settings.fees"];
+export const WATCHED_ACTIONS: readonly AuditAction[] = [
+  "login_failed",
+  "doc.open",
+  "user.create",
+  "user.update",
+  "user.password_reset",
+  "user.signin_reset",
+  "user.unlock",
+  "broker.create",
+  "broker.update",
+  "broker.invite",
+  "client.broker",
+  "settings.fees",
+];
 
 export const isWatched = (action: string): boolean => (WATCHED_ACTIONS as readonly string[]).includes(action);

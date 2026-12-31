@@ -6,6 +6,7 @@ export const ROLE: Record<Role, string> = {
   analyst: "محلل ائتماني",
   officer: "مسؤول علاقة",
   viewer: "مطّلع",
+  clerk: "موظف متابعة",
 };
 
 const REFUSAL: Record<SignInRefusal, string> = {

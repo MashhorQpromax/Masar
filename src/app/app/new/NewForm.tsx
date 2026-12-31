@@ -9,13 +9,27 @@ import { addRequest, type FollowAnswer } from "../actions";
 import { DayChips, noSubmit } from "../DayChips";
 
 /** A request as it arrives: a name is enough, and the rest is written when it is known. */
-export function NewForm({ today, days }: { today: string; days: { day: string; label: string }[] }) {
+export function NewForm({
+  today,
+  days,
+  brokers,
+  hands,
+}: {
+  today: string;
+  days: { day: string; label: string }[];
+  /** The brokers a request can come through. One of them follows it on their own page. */
+  brokers: { id: number; name: string }[];
+  /** Who the request can be given to, for a person who may say so. Empty: it stays with whoever writes it. */
+  hands: { value: string; label: string }[];
+}) {
   const [answer, send] = useActionState<FollowAnswer, FormData>(addRequest, {});
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [kind, setKind] = useState<FollowKind | null>(null);
   const [amount, setAmount] = useState("");
   const [source, setSource] = useState("");
+  const [broker, setBroker] = useState("");
+  const [owner, setOwner] = useState(hands[0]?.value ?? "");
   const [city, setCity] = useState("");
   const [said, setSaid] = useState("");
   const [nextStep, setNextStep] = useState("التواصل مع العميل");
@@ -59,10 +73,37 @@ export function NewForm({ today, days }: { today: string; days: { day: string; l
           </div>
         </div>
 
-        <label className="fa-label" htmlFor="fa-source">
+        <label className="fa-label" htmlFor={brokers.length ? "fa-broker" : "fa-source"}>
           عن طريق
         </label>
-        <input id="fa-source" name="source" className="fa-input" maxLength={80} value={source} onChange={(e) => setSource(e.target.value)} onKeyDown={noSubmit} placeholder="الوسيط أو من أرسلها" autoComplete="off" />
+        {brokers.length > 0 && (
+          <select id="fa-broker" name="broker" className="fa-input fa-select" value={broker} onChange={(e) => setBroker(e.target.value)}>
+            <option value="">ليس من وسطائنا</option>
+            {brokers.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {!broker && (
+          <input id="fa-source" name="source" className="fa-input" maxLength={80} value={source} onChange={(e) => setSource(e.target.value)} onKeyDown={noSubmit} placeholder={brokers.length ? "من أرسلها، إن وُجد" : "الوسيط أو من أرسلها"} aria-label="من أرسلها" autoComplete="off" />
+        )}
+
+        {hands.length > 0 && (
+          <>
+            <label className="fa-label" htmlFor="fa-owner">
+              المسؤول
+            </label>
+            <select id="fa-owner" name="owner" className="fa-input fa-select" value={owner} onChange={(e) => setOwner(e.target.value)}>
+              {hands.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
 
         <label className="fa-label" htmlFor="fa-said">
           ما يطلبه

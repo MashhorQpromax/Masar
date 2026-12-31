@@ -3,13 +3,14 @@ import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AUDIT_AREAS, WATCHED_ACTIONS, type AuditArea } from "@/domain/audit";
 import type { Db } from "../db/client";
-import { auditLog, clients, deals, products, users } from "../db/schema";
+import { auditLog, brokers, clients, deals, products, users } from "../db/schema";
 
 /** What an event is about, with enough to name it and to link to it. */
 export type AuditSubject =
   | { kind: "client"; id: number; name: string; fileNo: string }
   | { kind: "deal"; id: number; name: string; fileNo: string }
   | { kind: "user"; id: number; name: string }
+  | { kind: "broker"; id: number; name: string }
   | { kind: "product"; id: number; name: string };
 
 export interface AuditLine {
@@ -64,6 +65,7 @@ export async function readAudit(db: Db, query: AuditQuery = {}): Promise<{ lines
       dealClientName: dealClient.fullName,
       dealClientFile: dealClient.fileNo,
       aboutUserName: aboutUser.name,
+      brokerName: brokers.name,
       productName: products.name,
     })
     .from(auditLog)
@@ -72,6 +74,7 @@ export async function readAudit(db: Db, query: AuditQuery = {}): Promise<{ lines
     .leftJoin(deals, and(eq(auditLog.entity, "deal"), eq(deals.id, auditLog.entityId)))
     .leftJoin(dealClient, eq(dealClient.id, deals.clientId))
     .leftJoin(aboutUser, and(eq(auditLog.entity, "user"), eq(aboutUser.id, auditLog.entityId)))
+    .leftJoin(brokers, and(eq(auditLog.entity, "broker"), eq(brokers.id, auditLog.entityId)))
     .leftJoin(products, and(eq(auditLog.entity, "product"), eq(products.id, auditLog.entityId)))
     .where(
       and(
@@ -90,6 +93,7 @@ export async function readAudit(db: Db, query: AuditQuery = {}): Promise<{ lines
       if (row.clientName != null) subject = { kind: "client", id: row.entityId, name: row.clientName, fileNo: row.clientFile ?? "" };
       else if (row.dealId != null && row.dealClientName != null) subject = { kind: "deal", id: row.dealId, name: row.dealClientName, fileNo: row.dealClientFile ?? "" };
       else if (row.aboutUserName != null) subject = { kind: "user", id: row.entityId, name: row.aboutUserName };
+      else if (row.brokerName != null) subject = { kind: "broker", id: row.entityId, name: row.brokerName };
       else if (row.productName != null) subject = { kind: "product", id: row.entityId, name: row.productName };
     }
     return {

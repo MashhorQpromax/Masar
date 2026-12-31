@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, isRole, passwordProblem, PERMISSION_NAMES, ROLES, type Role } from "@/domain/auth";
+import { AREAS, can, homeOf, isRole, mayEnter, ownRequestsOnly, passwordProblem, PERMISSION_NAMES, ROLES, type Role } from "@/domain/auth";
 import { deviceName } from "@/domain/auth/device";
 import { digitsOf, normalizePhone } from "@/domain/shared/phone";
 
@@ -24,7 +24,16 @@ describe("what each role may do", () => {
       "user.manage": "admin",
       "settings.manage": "admin",
       "audit.view": "admin",
+      "follow.work": "admin analyst officer clerk",
+      "follow.assign": "admin",
+      "broker.manage": "admin",
     });
+  });
+
+  it("gives a follow-up clerk the work of the follow-up app and nothing of the office", () => {
+    expect(PERMISSION_NAMES.filter((permission) => can("clerk", permission))).toEqual(["follow.work"]);
+    // No permission that opens a client's file, a deal, a paper or a lender is theirs, so a door of the office that forgot its area is still shut to them.
+    for (const permission of ["client.create", "client.edit", "client.view_pii", "deal.edit", "doc.upload", "app.manage", "follow.assign", "broker.manage"] as const) expect(can("clerk", permission), permission).toBe(false);
   });
 
   it("gives the admin everything and the viewer nothing", () => {
@@ -34,8 +43,21 @@ describe("what each role may do", () => {
     }
   });
 
+  it("keeps a clerk to the follow-up app and lets everyone else walk the whole office", () => {
+    expect(AREAS).toEqual(["office", "follow"]);
+    for (const role of ROLES) {
+      expect(mayEnter(role, "follow"), role).toBe(true);
+      expect(mayEnter(role, "office"), role).toBe(role !== "clerk");
+      expect(homeOf(role), role).toBe(role === "clerk" ? "/app" : "/");
+      // Whoever is kept to the app sees their own requests there, and whoever walks the office sees every one.
+      expect(ownRequestsOnly(role), role).toBe(role === "clerk");
+    }
+  });
+
   it("knows a role from a stranger's text", () => {
     expect(isRole("officer")).toBe(true);
+    expect(isRole("clerk")).toBe(true);
+    expect(isRole("broker")).toBe(false);
     for (const value of ["owner", "", "Admin", null, 1]) expect(isRole(value)).toBe(false);
     expect(can("root" as Role, "user.manage")).toBe(false);
   });

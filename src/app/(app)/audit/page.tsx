@@ -28,8 +28,9 @@ function address(view: View, who: number | null, before?: number | null): string
   return text ? `/audit?${text}` : "/audit";
 }
 
-/** Where an event's subject can be opened. An account has no page of its own. */
-const doorTo = (subject: AuditSubject): string => (subject.kind === "client" ? `/clients/${subject.id}` : subject.kind === "deal" ? `/deals/${subject.id}` : subject.kind === "product" ? "/lenders" : "/users");
+/** Where an event's subject can be opened. An account has no page of its own, and a broker opens on the list of brokers. */
+const doorTo = (subject: AuditSubject): string =>
+  subject.kind === "client" ? `/clients/${subject.id}` : subject.kind === "deal" ? `/deals/${subject.id}` : subject.kind === "product" ? "/lenders" : subject.kind === "broker" ? `/app/brokers?open=${subject.id}` : "/users";
 
 /** Everything that was done in the system and by whom, the newest first. For the person who answers for the office. */
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -90,16 +91,18 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               <ol className="events">
                 {day.lines.map((line) => {
                   const detail = auditDetail(line.action, line.details);
+                  // What a broker did at their own door, a sign-in for one, was done by them: nobody of the office is its doer.
+                  const self = !line.who && line.subject?.kind === "broker" && line.details.door === "broker" ? line.subject : null;
                   // An event about the person who did it, a sign-in for one, does not name them twice.
-                  const subject = line.subject && !(line.subject.kind === "user" && line.subject.id === line.who?.id) ? line.subject : null;
+                  const subject = line.subject && !self && !(line.subject.kind === "user" && line.subject.id === line.who?.id) ? line.subject : null;
                   return (
                     <li key={line.id} className="event" data-watch={isWatched(line.action) || undefined}>
                       <time className="event-time" dateTime={line.at.toISOString()}>
                         {timeText(line.at)}
                       </time>
                       <i className="event-node" aria-hidden="true" />
-                      <span className="event-who" data-nobody={!line.who || undefined}>
-                        {line.who?.name ?? NOBODY}
+                      <span className="event-who" data-nobody={(!line.who && !self) || undefined}>
+                        {line.who?.name ?? self?.name ?? NOBODY}
                       </span>
                       <span className="event-what">
                         <b>{auditAction(line.action)}</b>
